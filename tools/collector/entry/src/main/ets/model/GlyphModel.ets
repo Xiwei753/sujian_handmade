@@ -16,6 +16,7 @@ export class GlyphPoint {
   roll: number = 0;
   // 采样速度（格宽/秒），由前后两点的时间与位移算出
   speed: number = 0;
+  // 原始输入事件的开机单调时间，单位为纳秒。
   t: number = 0;
 
   constructor(x: number, y: number, pressure: number) {
@@ -51,6 +52,7 @@ export class GlyphExportMeta {
   exportedAt: number = 0;
   count: number = 0;
   grid: string = 'square-1.0';
+  pointTimeUnit: string = 'ns';
 }
 
 export function parseGlyph(text: string): GlyphRecord | null {
