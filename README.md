@@ -1,2 +1,80 @@
-# sujian_handmade
-鸿蒙平板上的笔迹记录
+# 素笺手作 · sujian-handmade
+
+把鸿蒙平板上的手写字迹、图标与笔触，做成可用的字体、图标库和 UI / 动画资源。
+
+## 目录
+
+```
+fonts/        字体成品
+glyphs/       原始字形与矢量轮廓
+icons/        手绘图标
+components/   手绘 UI 组件
+animations/   手绘动画资源
+tools/
+  collector/  鸿蒙平板采集器
+  compiler/   Python 字体构建工具
+```
+
+## 流程
+
+1. 平板上打开采集器，按字帖逐字书写（参考 / 描改两种模式）。
+2. 点「导出字形包」，把 zip 存到「文件」。
+3. 电脑上执行 `tools/compiler/build_font.py`，把 zip 变成 `.ttf`。
+
+## tools/collector
+
+鸿蒙平板采集器（Stage 模型，ArkTS/ArkUI），只做「按字帖采集」，不含笔记功能。
+
+- 字表：数字、大写字母、小写字母；通用规范汉字表全表 8105 字（一级 3500 / 二级 3000 / 三级 1605）已内置
+- 书写格：田字格 + 基线（0.78）+ x 高度线（0.28）+ 大写字高线（0.08）
+- 笔：圆头，笔粗滑杆 3%–14%（默认 7%）；线宽随压感变化（最轻约为设定值的 40%，压满 100%）
+- 笔的硬件事件：捏一下笔杆 = 橡皮开/关，双击笔杆 = 撤销（需要设备带手写笔服务，没有时自动忽略）
+- 每个点记录 `x / y / pressure / tiltX / tiltY / roll / speed / t`，坐标按格宽归一化；`speed` 为格宽/秒，`roll` 为笔杆旋转角
+- 每个字自动保存为 `filesDir/glyphs/uXXXX.json`
+- 支持断点续写、橡皮、撤销、重做、清空
+- 导出：系统文件保存框 → zip（字形 JSON + meta.json）
+- 运行日志：`filesDir/logs/sujian.log`（超过 512KB 轮转），记录启动、每次落笔的笔型/压感、字形读写、导出结果；首页「日志」可查看和导出
+- 包名 `com.xiwei.sujianhandmade`，SDK `5.0.0(12)`
+- 签名材料（p12 / 证书 / profile / 口令）不入库，放本地 `signing/`
+
+构建：
+
+```bash
+cd tools/collector
+hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=debug
+```
+
+产物：`tools/collector/entry/build/default/outputs/default/entry-default-signed.hap`
+
+## tools/compiler
+
+字形包 → TrueType 字体。笔迹是「中心线 + 笔宽」，构建时按每个点的压感算出半径（与 App 一致的 40%–100%），沿中心线扩成变宽轮廓并合并，再交给 fontTools 组装。
+
+```bash
+python3 -m pip install --user fonttools shapely pillow
+python3 tools/compiler/build_font.py \
+  --input sujian-glyphs.zip \
+  --output fonts/SujianHand-Regular.ttf \
+  --preview fonts/preview.png \
+  --svg-dir glyphs/svg
+```
+
+`--svg-dir` 会把每个字的笔迹轨迹额外导出一份 SVG（1000 单位 em），方便在矢量软件里检查或手改。
+默认就是照原样还原：只按压感决定粗细，不加收锋、不按速度改笔形。
+`--taper` 起笔/收笔收锋（实验）。
+`--speed-ink` 快笔变细（实验）。
+`--tilt-ink` 按笔身倾角做侧锋（椭圆笔尖，法线方向变宽，默认关）。
+`--weight 0.6 / 1.0 / 1.5` 同一份数据出细体/常规/粗体。
+
+配套脚本：
+
+```bash
+# 笔迹回放（GIF / MP4 / 采样拼图）
+python3 tools/compiler/replay.py --input u0030.json --gif out/0.gif --mp4 out/0.mp4 --sheet out/0-sheet.png
+
+# 书写质量检查（抖动 / 速度突变 / 重复描）
+python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
+```
+
+- 基线映射：格子纵向 `0.78` 处为基线，格宽对应 1000 单位 em
+- 外轮廓顺时针、内洞逆时针，符合 TrueType 非零环绕规则

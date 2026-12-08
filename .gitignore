@@ -1,0 +1,38 @@
+# 依赖与构建产物
+node_modules/
+oh_modules/
+**/build/
+**/.hvigor/
+local.properties
+.idea/
+.cxx/
+.clangd
+.clang-format
+.clang-tidy
+**/.test/
+.appanalyzer/
+.cache/
+
+# 签名材料整体不入库（p12 / 证书 / profile / 口令 / DevEco material 软链）
+/tools/collector/signing/
+
+# 其它密钥与口令
+**/*.p12
+**/*.jks
+**/*.keystore
+**/.password
+
+# Python 工具产物
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# 系统 / 日志 / 临时文件
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# 工具产物
+.dsh-hdc/

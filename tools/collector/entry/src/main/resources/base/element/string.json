@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "素笺手作 · 手写字形采集"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "按字帖逐字采集手写字形"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "素笺手作"
+    }
+  ]
+}
