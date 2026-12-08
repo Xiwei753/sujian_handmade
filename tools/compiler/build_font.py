@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
@@ -22,6 +23,8 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
+
+from dynamic_font import add_table
 
 UPM = 1000
 # 采集器书写格里的基线位置（纵向 0 在格子顶部、1 在底部）
@@ -64,7 +67,7 @@ def _parse_one(text: str) -> dict[str, dict]:
         return {}
     ch = record.get('ch') or ''
     strokes = record.get('strokes') or []
-    if not ch or not strokes:
+    if not isinstance(ch, str) or len(ch) != 1 or 0xD800 <= ord(ch) <= 0xDFFF or not strokes:
         return {}
     return {ch: normalize_record(record)}
 
@@ -73,9 +76,29 @@ def _to_font_xy(x: float, y: float) -> tuple[float, float]:
     return x * UPM, (BASELINE - y) * UPM
 
 
+@dataclass(frozen=True)
+class InkSample:
+    xy: tuple[float, float]
+    radius: float
+    tilt_x: float
+    tilt_y: float
+    time_ns: int
+
+
+@dataclass(frozen=True)
+class StrokeGeometry:
+    shape: object
+    samples: list[InkSample]
+    left: list[tuple[float, float]]
+    right: list[tuple[float, float]]
+    start_cap: object
+    end_cap: object | None
+    end_ns: int
+
+
 def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
-                     speed_ink: bool = False, tilt_ink: bool = False):
-    """一笔 → 带压力/速度/倾角变宽的缓冲区多边形（圆头）。"""
+                     speed_ink: bool = False, tilt_ink: bool = False) -> StrokeGeometry | None:
+    """共享笔画几何；降噪不改写保留的采样时刻。"""
     points = stroke.get('points') or []
     width = float(stroke.get('width') or 0.0) * weight
     if width <= 0.0006 or not points:
@@ -96,16 +119,19 @@ def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
         if speed_ink and speed > 0:
             # 快笔收细：速度到 6 格宽/秒时只剩 60%
             r *= max(0.6, 1.0 - 0.4 * min(speed, 6.0) / 6.0)
-        raw.append((_to_font_xy(float(p['x']), float(p['y'])), r, speed, tilt_x, tilt_y))
+        raw.append(InkSample(_to_font_xy(float(p['x']), float(p['y'])), r, tilt_x, tilt_y,
+                             int(p.get('t') or 0)))
 
     clean = []
     for item in raw:
-        if not clean or math.dist(item[0], clean[-1][0]) > 0.6:
+        if not clean or math.dist(item.xy, clean[-1].xy) > 0.6:
             clean.append(item)
     if not clean:
         return None
     if len(clean) == 1:
-        return Point(clean[0][0]).buffer(clean[0][1], quad_segs=16)
+        dot = Point(clean[0].xy).buffer(clean[0].radius, quad_segs=16)
+        xy = clean[0].xy
+        return StrokeGeometry(dot, clean, [xy], [xy], dot, None, raw[-1].time_ns)
 
     n = len(clean)
     if n >= 5:
@@ -116,23 +142,25 @@ def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
             a = max(0, i - win)
             b = min(n, i + win + 1)
             cnt = b - a
-            sx = sum(clean[j][0][0] for j in range(a, b)) / cnt
-            sy = sum(clean[j][0][1] for j in range(a, b)) / cnt
-            sr = sum(clean[j][1] for j in range(a, b)) / cnt
-            smoothed.append(((sx, sy), sr, clean[i][2], clean[i][3], clean[i][4]))
+            sx = sum(clean[j].xy[0] for j in range(a, b)) / cnt
+            sy = sum(clean[j].xy[1] for j in range(a, b)) / cnt
+            sr = sum(clean[j].radius for j in range(a, b)) / cnt
+            smoothed.append(InkSample((sx, sy), sr, clean[i].tilt_x, clean[i].tilt_y,
+                                      clean[i].time_ns))
         clean = smoothed
 
     if taper and n >= 3:
         # 起笔/收笔收锋：两端半径压到 45%，中间 12% 长度内恢复
         dists = [0.0]
         for i in range(1, n):
-            dists.append(dists[-1] + math.dist(clean[i][0], clean[i - 1][0]))
+            dists.append(dists[-1] + math.dist(clean[i].xy, clean[i - 1].xy))
         total = dists[-1] or 1.0
         for i in range(n):
             edge = min(dists[i], total - dists[i]) / total
             if edge < 0.12:
-                clean[i] = (clean[i][0], clean[i][1] * (0.45 + 0.55 * edge / 0.12),
-                            clean[i][2], clean[i][3], clean[i][4])
+                sample = clean[i]
+                clean[i] = InkSample(sample.xy, sample.radius * (0.45 + 0.55 * edge / 0.12),
+                                     sample.tilt_x, sample.tilt_y, sample.time_ns)
 
     # 侧锋：笔身倾斜时，笔尖接触面是椭圆，法线方向的有效半径随方向变化
     tilt_u = None
@@ -141,8 +169,8 @@ def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
         ux = 0.0
         uy = 0.0
         for item in clean:
-            ux += math.sin(math.radians(item[3]))
-            uy += math.sin(math.radians(item[4]))
+            ux += math.sin(math.radians(item.tilt_x))
+            uy += math.sin(math.radians(item.tilt_y))
         mag = math.hypot(ux / n, uy / n)
         if mag > 0.05:
             tilt_u = (ux / n / mag, uy / n / mag)
@@ -151,17 +179,17 @@ def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
     left = []
     right = []
     for i in range(n):
-        x, y = clean[i][0]
-        r = clean[i][1]
+        x, y = clean[i].xy
+        r = clean[i].radius
         if i == 0:
-            dx = clean[1][0][0] - x
-            dy = clean[1][0][1] - y
+            dx = clean[1].xy[0] - x
+            dy = clean[1].xy[1] - y
         elif i == n - 1:
-            dx = x - clean[-2][0][0]
-            dy = y - clean[-2][0][1]
+            dx = x - clean[-2].xy[0]
+            dy = y - clean[-2].xy[1]
         else:
-            dx = clean[i + 1][0][0] - clean[i - 1][0][0]
-            dy = clean[i + 1][0][1] - clean[i - 1][0][1]
+            dx = clean[i + 1].xy[0] - clean[i - 1].xy[0]
+            dy = clean[i + 1].xy[1] - clean[i - 1].xy[1]
         ln = math.hypot(dx, dy) or 1.0
         nx, ny = -dy / ln, dx / ln
         if tilt_u is not None:
@@ -177,9 +205,10 @@ def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
     band = Polygon(left + right[::-1])
     if not band.is_valid:
         band = band.buffer(0)
-    return unary_union([band,
-                        Point(clean[0][0]).buffer(clean[0][1], quad_segs=16),
-                        Point(clean[-1][0]).buffer(clean[-1][1], quad_segs=16)])
+    start_cap = Point(clean[0].xy).buffer(clean[0].radius, quad_segs=16)
+    end_cap = Point(clean[-1].xy).buffer(clean[-1].radius, quad_segs=16)
+    return StrokeGeometry(unary_union([band, start_cap, end_cap]), clean, left, right,
+                          start_cap, end_cap, raw[-1].time_ns)
 
 
 def _contours(geometry):
@@ -196,37 +225,84 @@ def _contours(geometry):
             yield from _contours(part)
 
 
-def _glyph_polygons(record: dict, weight: float = 1.0, taper: bool = False,
-                    speed_ink: bool = False, tilt_ink: bool = False):
-    """一个字的所有笔画合并后的多边形（外轮廓 + 洞）。"""
-    shapes = []
+def _stroke_shapes(record: dict, weight: float, taper: bool, speed_ink: bool, tilt_ink: bool):
     for stroke in record.get('strokes') or []:
         geom = _stroke_geometry(stroke, weight, taper, speed_ink, tilt_ink)
-        if geom is not None and not geom.is_empty:
-            shapes.append(geom)
+        if geom is not None and not geom.shape.is_empty:
+            yield geom
+
+
+def _merge_shapes(shapes):
+    merged = unary_union([shape.shape for shape in shapes])
+    parts = list(merged.geoms) if merged.geom_type in ('MultiPolygon', 'GeometryCollection') else [merged]
+    return [part for part in parts if part.geom_type == 'Polygon' and not part.is_empty]
+
+
+def _glyph_polygons(record: dict, weight: float = 1.0, taper: bool = False,
+                    speed_ink: bool = False, tilt_ink: bool = False):
+    return _merge_shapes(_stroke_shapes(record, weight, taper, speed_ink, tilt_ink))
+
+
+def _xy_int(pt):
+    return tuple(int(round(v)) for v in pt)
+
+
+def _integer_contours(geom):
+    for ring in _contours(geom):
+        pts = []
+        for pt in map(_xy_int, ring):
+            if not pts or pts[-1] != pt:
+                pts.append(pt)
+        if pts and pts[0] == pts[-1]:
+            pts.pop()
+        if len(set(pts)) >= 3:
+            area = sum(x1*y2 - x2*y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))
+            if area:
+                yield pts
+
+
+def _dynamic_glyph(shapes):
     if not shapes:
         return None
-    merged = unary_union(shapes)
-    parts = list(merged.geoms) if merged.geom_type in ('MultiPolygon', 'GeometryCollection') else [merged]
-    polys = [part for part in parts if part.geom_type == 'Polygon' and not part.is_empty]
-    return polys or None
+    previous_source_end = None
+    previous_end = 0
+    strokes = []
+    for shape in shapes:
+        contours = list(_integer_contours(shape.shape))
+        if not contours:
+            continue
+        source_start = shape.samples[0].time_ns
+        # Undo/restored strokes may have been recorded after a reboot. Maintain stored pen order.
+        gap = 0 if previous_source_end is None else max(0, source_start - previous_source_end)
+        start_ns = previous_end + gap
+        end_ns = start_ns + max(0, shape.end_ns - source_start)
+        previous_end = end_ns
+        previous_source_end = shape.end_ns
+
+        def relative_ms(time_ns):
+            return (start_ns + max(0, time_ns - source_start)) / 1_000_000
+
+        strokes.append({
+            'startMs': start_ns / 1_000_000,
+            'endMs': end_ns / 1_000_000,
+            'contours': contours,
+            'samples': [(*_xy_int(p.xy), relative_ms(p.time_ns), round(p.radius, 4))
+                        for p in shape.samples],
+            'left': [_xy_int(p) for p in shape.left],
+            'right': [_xy_int(p) for p in shape.right],
+            'startCap': next(_integer_contours(shape.start_cap), []),
+            'endCap': next(_integer_contours(shape.end_cap), []),
+        })
+    return {'durationMs': strokes[-1]['endMs'], 'strokes': strokes} if strokes else None
 
 
-def build_glyph(record: dict, weight: float = 1.0, taper: bool = False,
-                speed_ink: bool = False, tilt_ink: bool = False) -> tuple[object, int]:
+def _build_glyph_from_shapes(shapes):
     pen = TTGlyphPen(None)
     min_x = None
-    polys = _glyph_polygons(record, weight, taper, speed_ink, tilt_ink)
+    polys = _merge_shapes(shapes)
     if polys:
         merged = polys[0] if len(polys) == 1 else MultiPolygon(polys)
-        for ring in _contours(merged):
-            if len(ring) < 3:
-                continue
-            pts = [(int(round(x)), int(round(y))) for x, y in ring]
-            if pts[0] == pts[-1]:
-                pts = pts[:-1]
-            if len(pts) < 3:
-                continue
+        for pts in _integer_contours(merged):
             for x, _ in pts:
                 min_x = x if min_x is None else min(min_x, x)
             pen.moveTo(pts[0])
@@ -236,13 +312,22 @@ def build_glyph(record: dict, weight: float = 1.0, taper: bool = False,
     return pen.glyph(), 0 if min_x is None else min_x
 
 
+def build_glyph(record: dict, weight: float = 1.0, taper: bool = False,
+                speed_ink: bool = False, tilt_ink: bool = False) -> tuple[object, int]:
+    return _build_glyph_from_shapes(_stroke_shapes(record, weight, taper, speed_ink, tilt_ink))
+
+
 def glyph_name(ch: str) -> str:
     return 'uni%04X' % ord(ch)
 
 
 def build_font(glyphs: dict[str, dict], out_path: str, family: str, weight: float = 1.0,
-               taper: bool = False, speed_ink: bool = False, tilt_ink: bool = False) -> None:
-    chars = sorted(glyphs)
+               taper: bool = False, speed_ink: bool = False, tilt_ink: bool = False,
+               *, dynamic: bool = False, author: str = 'Xiwei753', license_text: str = '',
+               license_url: str = '') -> None:
+    chars = sorted(ch for ch in glyphs if len(ch) == 1 and not 0xD800 <= ord(ch) <= 0xDFFF)
+    if not chars:
+        raise ValueError('没有可用的 Unicode 字符')
     order = ['.notdef'] + [glyph_name(ch) for ch in chars]
     fb = FontBuilder(UPM, isTTF=True)
     fb.setupGlyphOrder(order)
@@ -250,8 +335,12 @@ def build_font(glyphs: dict[str, dict], out_path: str, family: str, weight: floa
 
     glyph_table = {'.notdef': TTGlyphPen(None).glyph()}
     metrics = {'.notdef': (UPM, 0)}
+    timelines = {}
     for ch in chars:
-        glyph, min_x = build_glyph(glyphs[ch], weight, taper, speed_ink, tilt_ink)
+        shapes = list(_stroke_shapes(glyphs[ch], weight, taper, speed_ink, tilt_ink))
+        glyph, min_x = _build_glyph_from_shapes(shapes)
+        if dynamic and (timeline := _dynamic_glyph(shapes)) is not None:
+            timelines[ord(ch)] = timeline
         name = glyph_name(ch)
         glyph_table[name] = glyph
         metrics[name] = (UPM, min_x)
@@ -259,14 +348,21 @@ def build_font(glyphs: dict[str, dict], out_path: str, family: str, weight: floa
     fb.setupGlyf(glyph_table)
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=880, descent=-220)
-    fb.setupNameTable({
+    names = {
         'familyName': family,
         'styleName': 'Regular',
         'uniqueFontIdentifier': family + ';1.0',
         'fullName': family,
         'psName': family.replace(' ', '') + '-Regular',
         'version': 'Version 1.000',
-    })
+        'copyright': f'Copyright {author}',
+        'designer': author,
+    }
+    if license_text:
+        names['licenseDescription'] = license_text
+    if license_url:
+        names['licenseInfoURL'] = license_url
+    fb.setupNameTable(names)
     fb.setupOS2(
         sTypoAscender=820,
         sTypoDescender=-180,
@@ -277,6 +373,8 @@ def build_font(glyphs: dict[str, dict], out_path: str, family: str, weight: floa
         fsType=0,
     )
     fb.setupPost()
+    if dynamic:
+        add_table(fb.font, timelines)
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -326,13 +424,18 @@ def main() -> None:
     parser.add_argument('--taper', action=argparse.BooleanOptionalAction, default=False, help='起笔/收笔收锋（实验，默认关）')
     parser.add_argument('--speed-ink', action=argparse.BooleanOptionalAction, default=False, help='快笔变细（实验，默认关）')
     parser.add_argument('--tilt-ink', action='store_true', help='按笔身倾角做侧锋（椭圆笔尖）')
+    parser.add_argument('--dynamic', action='store_true', help='写入素笺动态笔迹 SJHW 表')
+    parser.add_argument('--author', default='Xiwei753', help='笔迹作者（默认 Xiwei753）')
+    parser.add_argument('--license', default='', help='字体授权声明（可选，由作者填写）')
+    parser.add_argument('--license-url', default='', help='字体授权链接（可选，由作者填写）')
     args = parser.parse_args()
 
     glyphs = load_glyphs(args.input)
     if not glyphs:
         raise SystemExit('没有找到可用的字形（检查 zip 里是否有 .json）')
     build_font(glyphs, args.output, args.family, args.weight, args.taper,
-               args.speed_ink, args.tilt_ink)
+               args.speed_ink, args.tilt_ink, dynamic=args.dynamic, author=args.author,
+               license_text=args.license, license_url=args.license_url)
     print(f'字体已生成：{args.output}（{len(glyphs)} 个字形：{"".join(sorted(glyphs))}）')
     if args.svg_dir:
         count = 0

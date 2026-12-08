@@ -19,3 +19,5 @@
 - `speed`：采样速度，格宽/秒
 
 笔级字段：`width`（笔粗，格宽比例）、`penType`（stylus / touch）、`points`（按时间排序）。
+
+笔迹作者：Xiwei753。本目录笔迹不适用工具源码的 Apache-2.0 授权。
