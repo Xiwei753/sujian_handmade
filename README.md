@@ -29,7 +29,7 @@ tools/
 - 书写格：田字格 + 基线（0.78）+ x 高度线（0.28）+ 大写字高线（0.08）
 - 笔：圆头，笔粗滑杆 3%–14%（默认 7%）；线宽随压感变化（最轻约为设定值的 40%，压满 100%）
 - 笔的硬件事件：捏一下笔杆 = 橡皮开/关，双击笔杆 = 撤销（需要设备带手写笔服务，没有时自动忽略）
-- 每个点记录 `x / y / pressure / tiltX / tiltY / roll / speed / t`，坐标按格宽归一化；`speed` 为格宽/秒，`roll` 为笔杆旋转角
+- 每个点记录 `x / y / pressure / tiltX / tiltY / roll / speed / t`，坐标按格宽归一化；`speed` 为格宽/秒，`roll` 为笔杆旋转角，`t` 是开机以来的纳秒
 - 每个字自动保存为 `filesDir/glyphs/uXXXX.json`
 - 支持断点续写、橡皮、撤销、重做、清空
 - 导出：系统文件保存框 → zip（字形 JSON + meta.json）
@@ -66,11 +66,16 @@ python3 tools/compiler/build_font.py \
 `--tilt-ink` 按笔身倾角做侧锋（椭圆笔尖，法线方向变宽，默认关）。
 `--weight 0.6 / 1.0 / 1.5` 同一份数据出细体/常规/粗体。
 
+加 `--dynamic` 即在同一 TTF 写入 [SJHW 时间轴](tools/compiler/SJHW.md)。普通字体应用仍按标准 TrueType 显示；支持 SJHW 的素笺可以按笔顺、速度、压感播放。可用 `--author` 指定笔迹作者（默认 Xiwei753），`--license`、`--license-url` 按作者授权填写字体 name 表；默认不附加许可。可从 [fonts/](fonts/) 取数字 0、1 的联调样本。
+
 配套脚本：
 
 ```bash
 # 笔迹回放（GIF / MP4 / 采样拼图）
 python3 tools/compiler/replay.py --input u0030.json --gif out/0.gif --mp4 out/0.mp4 --sheet out/0-sheet.png
+
+# 从动态 TTF 回放 1
+python3 tools/compiler/replay.py --input fonts/sujian-test-dynamic.ttf --char 1 --gif out/1.gif
 
 # 书写质量检查（抖动 / 速度突变 / 重复描）
 python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
@@ -78,3 +83,5 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 
 - 基线映射：格子纵向 `0.78` 处为基线，格宽对应 1000 单位 em
 - 外轮廓顺时针、内洞逆时针，符合 TrueType 非零环绕规则
+
+工具源码采用 [Apache-2.0](tools/LICENSE)，见 [NOTICE](tools/NOTICE)。字体、手写字形及其他美术资源的授权另由作者决定。
