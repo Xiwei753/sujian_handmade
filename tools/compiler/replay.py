@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import json
 import math
 import shutil
@@ -18,6 +19,8 @@ import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+
+from dynamic_font import read_glyph
 
 PAPER = '#F7F5F0'
 INK = '#2F2A24'
@@ -80,9 +83,78 @@ def draw_at(record: dict, t: float, size: int = 640, margin: int = 50) -> Image.
     return im
 
 
+def _stroke_outline(stroke: dict):
+    from shapely import Polygon, make_valid
+    # The emitted rings have TrueType winding; accumulate signed areas as geometry.
+    # A stroke may have more than one disconnected exterior with its own holes.
+    from shapely.ops import unary_union
+    outside, holes = [], []
+    for ring in stroke['contours']:
+        signed_area = sum(x1*y2 - x2*y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))
+        (outside if signed_area < 0 else holes).append(make_valid(Polygon(ring)))
+    return unary_union(outside).difference(unary_union(holes))
+
+
+def _revealed_ink(stroke: dict, outline, t: float):
+    from shapely import Point, Polygon
+    from shapely.ops import unary_union
+
+    if t < stroke['startMs']:
+        return Polygon()
+    if t >= stroke['endMs'] or len(stroke['samples']) == 1:
+        return outline
+
+    samples = stroke['samples']
+    count = bisect_right([p[2] for p in samples], t)
+    left = stroke['left'][:count]
+    right = stroke['right'][:count]
+    x, y, before, radius = samples[count - 1]
+    if count < len(samples):
+        after = samples[count]
+        frac = (t - before) / (after[2] - before)
+
+        def mix(a, b):
+            return a + frac * (b - a)
+
+        if frac > 0:
+            left.append(tuple(mix(a, b) for a, b in zip(left[-1], stroke['left'][count])))
+            right.append(tuple(mix(a, b) for a, b in zip(right[-1], stroke['right'][count])))
+        x, y, radius = mix(x, after[0]), mix(y, after[1]), mix(radius, after[3])
+
+    ink = [Point(x, y).buffer(radius, quad_segs=16)]
+    if len(left) > 1:
+        ink.append(Polygon(left + right[::-1]).buffer(0))
+    if stroke['startCap']:
+        ink.append(Polygon(stroke['startCap']).buffer(0))
+    return outline.intersection(unary_union(ink))
+
+
+def draw_font_at(upm: int, timeline: dict, outlines: list, t: float,
+                 size: int = 640, margin: int = 50) -> Image.Image:
+    from shapely.ops import unary_union
+    im = Image.new('RGB', (size, size), PAPER)
+    draw = ImageDraw.Draw(im)
+    scale = (size - 2 * margin) / upm
+    baseline = margin + 0.78 * upm * scale
+
+    def px(coords):
+        return [(margin + x * scale, baseline - y * scale) for x, y in coords]
+
+    visible = unary_union([_revealed_ink(s, shape, t)
+                           for s, shape in zip(timeline['strokes'], outlines)])
+    polygons = visible.geoms if hasattr(visible, 'geoms') else [visible]
+    for polygon in polygons:
+        if polygon.geom_type == 'Polygon' and not polygon.is_empty:
+            draw.polygon(px(polygon.exterior.coords), fill=INK)
+            for hole in polygon.interiors:
+                draw.polygon(px(hole.coords), fill=PAPER)
+    return im
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description='笔迹回放 → GIF / MP4 / 拼图')
-    parser.add_argument('--input', required=True, help='uXXXX.json')
+    parser.add_argument('--input', required=True, help='uXXXX.json 或带 SJHW 的 TrueType 字体')
+    parser.add_argument('--char', help='回放动态字体时指定一个 Unicode 字符，如 0')
     parser.add_argument('--gif', default='', help='输出 GIF')
     parser.add_argument('--mp4', default='', help='输出 MP4（需要 ffmpeg）')
     parser.add_argument('--sheet', default='', help='输出采样帧拼图')
@@ -91,19 +163,32 @@ def main() -> None:
     parser.add_argument('--fps', type=int, default=30, help='帧率，默认 30')
     args = parser.parse_args()
 
-    record = load_record(args.input)
-    t0, t1 = _time_range(record)
-    span = max(1.0, t1 - t0)
-    frames = []
-    for i in range(args.frames):
-        frac = i / max(1, args.frames - 1)
-        frames.append(draw_at(record, t0 + frac * span, args.size))
+    if args.frames < 2 or args.fps < 1 or args.size < 120:
+        parser.error('至少需要两帧、正帧率，预览边长至少 120 像素')
+    if args.char is not None or Path(args.input).suffix.lower() == '.ttf':
+        if not args.char or len(args.char) != 1:
+            parser.error('回放动态字体需要 --char 指定一个 Unicode 字符')
+        try:
+            upm, timeline = read_glyph(args.input, args.char)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        outlines = [_stroke_outline(s) for s in timeline['strokes']]
+        duration_ms = timeline['durationMs']
+        frames = [draw_font_at(upm, timeline, outlines, i * duration_ms / (args.frames - 1), args.size)
+                  for i in range(args.frames)]
+    else:
+        record = load_record(args.input)
+        t0, t1 = _time_range(record)
+        span = max(1.0, t1 - t0)
+        duration_ms = span / 1e6
+        frames = [draw_at(record, t0 + i * span / (args.frames - 1), args.size)
+                  for i in range(args.frames)]
 
     if args.gif:
         Path(args.gif).parent.mkdir(parents=True, exist_ok=True)
         frames[0].save(args.gif, save_all=True, append_images=frames[1:],
                        duration=int(1000 / args.fps), loop=0, disposal=2)
-        print('GIF 已生成：%s（%d 帧，%.2fs）' % (args.gif, len(frames), span / 1e9))
+        print('GIF 已生成：%s（%d 帧，%.2fs）' % (args.gif, len(frames), duration_ms / 1000))
 
     if args.mp4:
         Path(args.mp4).parent.mkdir(parents=True, exist_ok=True)
