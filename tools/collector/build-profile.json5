@@ -1,0 +1,56 @@
+{
+  "app": {
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "./signing/sujian_handmade/cert_sujian_handmade.cer",
+          "keyAlias": "sujian_handmade",
+          "keyPassword": "000000284AA7DA1CB151F92924501BEA4230AF2BF9A136272D124DF10B5A54A971AAED6B28055A4AD7FFC68B9A1B3E3580C2358BF0EEA313",
+          "profile": "./signing/sujian_handmade/profile_sujian_handmade.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "./signing/sujian_handmade/key_sujian_handmade.p12",
+          "storePassword": "000000285B30B2076B1063E0428D3DD0B0659F82988EE900074765AB9EAE14566C8E584F3644C812015D9B7238816F6957DC7F816F1A193B"
+        }
+      }
+    ],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "targetSdkVersion": "5.0.0(12)",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug",
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}
