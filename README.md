@@ -30,7 +30,7 @@ tools/
 - 参考字按 1 em 渲染，基线与 88% 线对齐；「描改」里照着描即可
 - 编译：`font_x = x × 1000`，`font_y = (0.88 - y) × 1000`，字宽 1000
 
-按参考字描满的汉字，字形高度约 0.86–0.9 em，和思源黑体、HarmonyOS Sans 等标准字体同一比例；拉丁字母落在 x 高度线（0.28）和大写高线（0.08）之间。早期样本（`glyphs/samples/` 的 31 个字）是用旧格（0.72 em 参考、0.78 基线）写的，偏小，只作联调样本；用它们重建字体要加 `--baseline 0.78`。正式字形请用当前采集器重写。
+按参考字描满的汉字，字形高度约 0.86–0.9 em，和思源黑体、HarmonyOS Sans 等标准字体同一比例；拉丁字母落在 x 高度线（0.28）和大写高线（0.08）之间。更早的 0.72 em / 0.78 基线数据仍可用 `--baseline 0.78` 重建；`glyphs/samples/` 已换成新格样本。
 
 ## tools/collector
 
@@ -107,7 +107,7 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 
 Issue 也不受理笔画、字形类反馈（比如“这个字某一笔不对”“字形不好看”）：笔画就是作者本人的手写，改了就不是这个字体了。仓库里的文字内容写错（错别字、说明有误）欢迎提 issue。
 
-`fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 31 个字（数字 0–9 和 21 个汉字）直接编译的样本，可以装到系统里先看看效果；`fonts/SujianHand-Dynamic.ttf` 是同一份数据的动态版，多一张私有 [SJHW](tools/compiler/SJHW.md) 表，供素笺播放笔顺。
+`fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 103 个字（数字 0–9、字母 J 和 92 个汉字）直接编译的样本，可以装到系统里先看看效果；`fonts/SujianHand-Dynamic.ttf` 是同一份数据的动态版，多一张私有 [SJHW](tools/compiler/SJHW.md) 表，供素笺播放笔顺。
 
 
 ## 自由手绘交付
