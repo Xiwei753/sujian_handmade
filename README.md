@@ -96,7 +96,7 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 
 Issue 也不受理笔画、字形类反馈（比如“这个字某一笔不对”“字形不好看”）：笔画就是作者本人的手写，改了就不是这个字体了。仓库里的文字内容写错（错别字、说明有误）欢迎提 issue。
 
-`fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 31 个字（数字 0–9 和 21 个汉字）直接编译的样本，可以装到系统里先看看效果。
+`fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 31 个字（数字 0–9 和 21 个汉字）直接编译的样本，可以装到系统里先看看效果；`fonts/SujianHand-Dynamic.ttf` 是同一份数据的动态版，多一张私有 [SJHW](tools/compiler/SJHW.md) 表，供素笺播放笔顺。
 
 
 ## 自由手绘交付
