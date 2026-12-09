@@ -9,6 +9,10 @@ import { GlyphStore } from '../common/GlyphStore';
 import { Log } from '../common/Logger';
 import { buildCharGroups, CharGroup } from '../common/Charset';
 import { GlyphPoint, GlyphRecord, GlyphStroke } from '../model/GlyphModel';
+import { ArtDraft, ArtPack, ArtResource, artDuration, artFrame, compileDraft, editResource,
+  packDraft, parsePack, readDraft } from '../model/HanddrawnPack';
+import { Recognition, recognize } from '../model/ArtRecognition';
+import { encodeArtFile, readArtFile, writeArtFile } from '../common/ArtFile';
 
 const INK: string = '#2F2A24';
 const PAPER: string = '#F4F1EA';
@@ -64,6 +68,24 @@ struct Index {
   @State exportHint: string = '';
   @State busy: boolean = false;
   @State penPercent: number = 7;
+  @State artName: string = '我的手绘资源';
+  @State artId: string = 'icon.search';
+  @State artRatio: number = 0.7;
+  @State artRatioText: string = '0.7';
+  @State artKind: number = 0;
+  @State artAnimated: boolean = true;
+  @State artFitLabel: string = '';
+  @State artSelectedFit: boolean = false;
+  @State artImportIndex: number = 0;
+  @State artImportCount: number = 0;
+  @State artPreviewing: boolean = false;
+
+  private artDraft: ArtDraft = new ArtDraft();
+  private artRecognition: Recognition | null = null;
+  private artPack: ArtPack | null = null;
+  private artPreview: ArtResource | null = null;
+  private artPreviewTimer: number = -1;
+  private artPreviewStart: number = 0;
 
   private store: GlyphStore | null = null;
   private strokes: GlyphStroke[] = [];
@@ -97,6 +119,8 @@ struct Index {
         this.Home()
       } else if (this.screen === 'logs') {
         this.Logs()
+      } else if (this.screen === 'free') {
+        this.FreeCanvas()
       } else {
         this.Writer()
       }
@@ -118,8 +142,10 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    if (this.screen === 'writer') {
-      this.leaveWriter();
+    if (this.screen === 'writer' || this.screen === 'free') {
+      if (!this.busy) {
+        this.leaveWriter();
+      }
       return true;
     }
     if (this.screen === 'logs') {
@@ -162,6 +188,18 @@ struct Index {
 
       Scroll() {
         Column() {
+          Text('自由手绘 · 制作主题资源')
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+            .width('100%')
+            .padding(16)
+            .backgroundColor('#FFFFFF')
+            .borderRadius(12)
+            .margin({ bottom: 10 })
+            .onClick(() => {
+              this.openArt();
+            })
           ForEach(this.groups, (group: CharGroup, index: number) => {
             this.GroupCard(group, index)
           }, (group: CharGroup) => group.key)
@@ -675,7 +713,9 @@ struct Index {
 
   private leaveWriter(): void {
     this.flushSave();
+    this.stopArtPreview(false);
     this.screen = 'home';
+    this.updateGridSize();
     this.canvasReady = false;
     this.currentStroke = null;
     this.activeId = -1;
@@ -689,10 +729,11 @@ struct Index {
 
   private updateGridSize(): void {
     const byWidth: number = this.viewWidth - 80;
-    const byHeight: number = this.viewHeight - 350;
+    const free: boolean = this.screen === 'free';
+    const byHeight: number = (this.viewHeight - (free ? 330 : 350)) / (free ? this.artRatio : 1);
     let size: number = Math.min(byWidth, byHeight);
     size = Math.min(size, 560);
-    this.gridSize = Math.max(180, Math.round(size));
+    this.gridSize = Math.max(free ? 32 : 180, Math.round(size));
   }
 
   private syncInkState(): void {
@@ -724,6 +765,9 @@ struct Index {
   private handleDown(touch: TouchObject, event: TouchEvent): void {
     if (this.activeId !== -1) {
       return;
+    }
+    if (this.screen === 'free' && this.artPreview !== null) {
+      this.stopArtPreview(true);
     }
     this.activeId = touch.id;
     if (this.eraserOn) {
@@ -821,6 +865,10 @@ struct Index {
     }
     point.t = t;
     pts.push(point);
+    if (this.screen === 'free') {
+      this.drawArtInk([stroke], pts.length - 1);
+      return;
+    }
     const n: number = pts.length;
     if (n === 1) {
       return;
@@ -852,7 +900,9 @@ struct Index {
     }
     const pts: GlyphPoint[] = stroke.points;
     const n: number = pts.length;
-    if (n === 1) {
+    if (this.screen === 'free') {
+      this.invalidateRecognition();
+    } else if (n === 1) {
       this.drawDot(pts[0].x, pts[0].y, this.wAt(stroke, pts[0].pressure) / 2, INK);
     } else if (n >= 2) {
       const last: GlyphPoint = pts[n - 1];
@@ -865,6 +915,9 @@ struct Index {
     this.undoStack.push(this.strokes);
     this.redoStack = [];
     this.strokes = this.strokes.concat([stroke]);
+    if (this.screen === 'free') {
+      this.redraw();
+    }
     this.syncInkState();
     this.scheduleSave();
   }
@@ -888,6 +941,7 @@ struct Index {
     this.undoStack.push(this.strokes);
     this.redoStack = [];
     this.strokes = keep;
+    this.invalidateRecognition();
     this.syncInkState();
     this.redraw();
     this.scheduleSave();
@@ -943,6 +997,7 @@ struct Index {
     }
     this.redoStack.push(this.strokes);
     this.strokes = prev;
+    this.invalidateRecognition();
     this.syncInkState();
     this.redraw();
     this.scheduleSave();
@@ -958,6 +1013,7 @@ struct Index {
     }
     this.undoStack.push(this.strokes);
     this.strokes = next;
+    this.invalidateRecognition();
     this.syncInkState();
     this.redraw();
     this.scheduleSave();
@@ -970,6 +1026,7 @@ struct Index {
     this.undoStack.push(this.strokes);
     this.redoStack = [];
     this.strokes = [];
+    this.invalidateRecognition();
     this.syncInkState();
     this.redraw();
     this.scheduleSave();
@@ -984,6 +1041,14 @@ struct Index {
       return;
     }
     ctx.clearRect(0, 0, ctx.width, ctx.height);
+    if (this.screen === 'free') {
+      if (this.artPreview !== null) {
+        this.drawArtPreview(this.artPreviewing ? Date.now() - this.artPreviewStart : Infinity);
+      } else {
+        this.drawArtInk(this.artDraft.source.refinedStrokes ?? this.strokes, 0);
+      }
+      return;
+    }
     this.drawGrid(size);
     for (let i = 0; i < this.strokes.length; i++) {
       this.drawWholeStroke(this.strokes[i]);
@@ -1114,6 +1179,431 @@ struct Index {
     return p;
   }
 
+  // ---------------------------------------------------------------- 自由手绘
+
+  @Builder
+  FreeCanvas() {
+    Column() {
+      Row({ space: 6 }) {
+        ModePill({ label: '返回', usable: !this.busy, onTap: () => this.leaveWriter() })
+        Text('自由手绘').fontSize(18).fontWeight(FontWeight.Bold).fontColor(INK)
+        Blank()
+        ModePill({ label: '导入', usable: !this.busy, onTap: () => { this.importArt(); } })
+        ModePill({ label: '导出 .sjart', active: true, usable: !this.busy && this.hasInk,
+          onTap: () => { this.exportArt(); } })
+      }
+      .width('100%')
+      .height(54)
+      .padding({ left: 8, right: 8 })
+
+      Row({ space: 8 }) {
+        TextInput({ text: this.artName, placeholder: '资源包名称' })
+          .maxLength(128)
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.artName = value;
+            this.scheduleSave();
+          })
+        TextInput({ text: this.artId, placeholder: 'icon.search' })
+          .maxLength(128)
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.artId = value;
+            this.scheduleSave();
+          })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12 })
+
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
+        Select([{ value: '图标' }, { value: '装饰' }, { value: '动画' }, { value: '组件' }])
+          .selected(this.artKind)
+          .value(['图标', '装饰', '动画', '组件'][this.artKind])
+          .onSelect((index: number) => {
+            this.artKind = index;
+            this.scheduleSave();
+          })
+        Text('高 / 宽').fontSize(12).fontColor('#6F6960').margin({ left: 6 })
+        TextInput({ text: this.artRatioText, placeholder: '0.7' })
+          .width(64)
+          .maxLength(6)
+          .onChange((value: string) => { this.artRatioText = value; })
+          .onSubmit(() => { this.setArtRatio(Number(this.artRatioText)); })
+        ModePill({ label: this.artAnimated ? '动态' : '静态', active: this.artAnimated, usable: !this.busy,
+          onTap: () => {
+            this.artAnimated = !this.artAnimated;
+            this.stopArtPreview(true);
+            this.scheduleSave();
+          } })
+        if (this.artImportCount > 1) {
+          ModePill({ label: '导入项 ' + (this.artImportIndex + 1).toString() + '/' + this.artImportCount.toString(),
+            usable: !this.busy,
+            onTap: () => this.chooseArtResource((this.artImportIndex + 1) % this.artImportCount) })
+        }
+      }
+      .width('100%')
+      .margin({ top: 6 })
+
+      this.PenRow()
+
+      Column() {
+        Canvas(this.ctx)
+          .width(this.gridSize)
+          .height(this.gridSize * this.artRatio)
+          .backgroundColor('#FFFFFF')
+          .borderRadius(8)
+          .clip(true)
+          .onReady(() => {
+            this.canvasReady = true;
+            this.redraw();
+          })
+          .onAreaChange((_old: Area, _new: Area) => {
+            if (this.canvasReady) {
+              this.redraw();
+            }
+          })
+          .onTouch((event: TouchEvent) => {
+            if (!this.busy) {
+              this.handleTouch(event);
+            }
+          })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+
+      Text(this.exportHint.length ? this.exportHint : this.artFitLabel)
+        .fontSize(12)
+        .fontColor('#6F6960')
+        .maxLines(2)
+        .width('100%')
+        .padding({ left: 12, right: 12 })
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
+        ModePill({ label: '橡皮', active: this.eraserOn, usable: !this.busy,
+          onTap: () => { this.eraserOn = !this.eraserOn; } })
+        ModePill({ label: '撤销', usable: !this.busy && this.canUndo, onTap: () => this.undo() })
+        ModePill({ label: '重做', usable: !this.busy && this.canRedo, onTap: () => this.redo() })
+        ModePill({ label: '清空', usable: !this.busy && this.hasInk, onTap: () => this.clearGlyph() })
+        ModePill({ label: '识别', usable: !this.busy && this.hasInk, onTap: () => this.recognizeArt() })
+        if (this.artFitLabel.length && (this.artRecognition !== null || this.artSelectedFit)) {
+          ModePill({ label: this.artSelectedFit ? '保留原样' : '应用候选', active: this.artSelectedFit,
+            usable: !this.busy, onTap: () => this.toggleArtFit() })
+        }
+        ModePill({ label: this.artPreviewing ? '停止预览' : '预览', usable: !this.busy && this.hasInk,
+          onTap: () => {
+            if (this.artPreviewing) {
+              this.stopArtPreview(true);
+            } else {
+              this.previewArt();
+            }
+          } })
+      }
+      .width('100%')
+      .padding({ bottom: 12, top: 6 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  private openArt(): void {
+    const filesDir: string | undefined = AppStorage.get<string>('filesDir');
+    let draft: ArtDraft = new ArtDraft();
+    this.exportHint = '';
+    this.artPack = null;
+    this.artImportCount = 0;
+    this.artImportIndex = 0;
+    if (filesDir !== undefined) {
+      const path: string = filesDir + '/handdrawn-draft.json';
+      try {
+        if (fs.accessSync(path)) {
+          draft = readDraft(readArtFile(path));
+        }
+      } catch (err) {
+        this.exportHint = '原草稿读取失败，已保留原文件';
+        Log.e('art', 'draft read failed ' + JSON.stringify(err));
+        return;
+      }
+    }
+    this.loadArtDraft(draft);
+    this.canvasReady = false;
+    this.screen = 'free';
+    this.updateGridSize();
+  }
+
+  private loadArtDraft(draft: ArtDraft): void {
+    this.stopArtPreview(false);
+    this.artDraft = draft;
+    this.artName = draft.name;
+    this.artId = draft.id;
+    this.artKind = Math.max(0, ['icon', 'decoration', 'animation', 'component'].indexOf(draft.kind));
+    this.artRatio = draft.source.canvasRatio;
+    this.artRatioText = this.artRatio.toString();
+    this.artAnimated = draft.animated;
+    this.strokes = draft.source.strokes;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.currentStroke = null;
+    this.activeId = -1;
+    this.eraserOn = false;
+    this.artRecognition = draft.source.refinedStrokes === undefined ? null : recognize(this.strokes);
+    this.artSelectedFit = draft.source.refinedStrokes !== undefined;
+    this.artFitLabel = this.artSelectedFit ? '已保留原笔迹并启用规整轮廓' : '';
+    this.syncInkState();
+  }
+
+  private updateArtDraft(): void {
+    this.artDraft.name = this.artName;
+    this.artDraft.id = this.artId;
+    this.artDraft.kind = ['icon', 'decoration', 'animation', 'component'][this.artKind];
+    this.artDraft.animated = this.artAnimated;
+    this.artDraft.source.canvasRatio = this.artRatio;
+    this.artDraft.source.strokes = this.strokes;
+  }
+
+  private saveArt(): void {
+    const filesDir: string | undefined = AppStorage.get<string>('filesDir');
+    if (filesDir === undefined) {
+      return;
+    }
+    this.updateArtDraft();
+    const path: string = filesDir + '/handdrawn-draft.json';
+    try {
+      writeArtFile(path + '.tmp', encodeArtFile(JSON.stringify(this.artDraft)), true);
+      fs.renameSync(path + '.tmp', path);
+    } catch (err) {
+      this.exportHint = '草稿保存失败，请导出备份';
+      Log.e('art', 'draft write failed ' + JSON.stringify(err));
+    }
+  }
+
+  private setArtRatio(ratio: number): void {
+    if (!Number.isFinite(ratio) || ratio < 0.1 || ratio > 8) {
+      this.exportHint = '请输入 0.1 到 8 之间的画布高宽比';
+      return;
+    }
+    let bottom: number = 0;
+    for (const stroke of this.strokes) {
+      for (const point of stroke.points) {
+        bottom = Math.max(bottom, point.y + stroke.width / 2);
+      }
+    }
+    if (bottom > ratio) {
+      this.exportHint = '缩短画布会遮住笔迹，请先清空或选择更高的画布';
+      return;
+    }
+    this.artRatio = ratio;
+    this.exportHint = '';
+    this.updateGridSize();
+    this.stopArtPreview(true);
+    this.scheduleSave();
+  }
+
+  private invalidateRecognition(): void {
+    if (this.screen === 'free') {
+      this.stopArtPreview(false);
+      this.artRecognition = null;
+      this.artFitLabel = '';
+      this.exportHint = '';
+      this.artSelectedFit = false;
+      this.artDraft.source.refinedStrokes = undefined;
+    }
+  }
+
+  private recognizeArt(): void {
+    this.exportHint = '';
+    this.artRecognition = recognize(this.strokes);
+    this.artFitLabel = this.artRecognition === null ? '保持当前笔迹，未识别到基础图形' :
+      this.artRecognition.kind + ' · 置信度 ' + Math.round(this.artRecognition.confidence * 100).toString() + '%';
+  }
+
+  private toggleArtFit(): void {
+    const candidate: Recognition | null = this.artRecognition;
+    if (this.artSelectedFit) {
+      this.artSelectedFit = false;
+      this.artDraft.source.refinedStrokes = undefined;
+    } else if (candidate !== null) {
+      this.artSelectedFit = true;
+      this.artDraft.source.refinedStrokes = candidate.strokes;
+    }
+    this.stopArtPreview(true);
+    this.scheduleSave();
+  }
+
+  private async importArt(): Promise<void> {
+    const host: Context | undefined = this.getUIContext().getHostContext();
+    if (host === undefined) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const uris: string[] = await new picker.DocumentViewPicker(host).select({ maxSelectNumber: 1 });
+      if (uris.length === 0) {
+        return;
+      }
+      const pack: ArtPack = parsePack(readArtFile(uris[0]));
+      if (this.hasInk) {
+        this.updateArtDraft();
+        const filesDir: string | undefined = AppStorage.get<string>('filesDir');
+        if (filesDir !== undefined) {
+          writeArtFile(filesDir + '/handdrawn-before-import.json', encodeArtFile(JSON.stringify(this.artDraft)), true);
+        }
+      }
+      this.artPack = pack;
+      this.artImportCount = pack.resources.length;
+      this.chooseArtResource(0);
+    } catch (err) {
+      this.exportHint = '导入失败，当前手绘未改动';
+      Log.e('art', 'import failed ' + JSON.stringify(err));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private chooseArtResource(index: number): void {
+    const pack: ArtPack | null = this.artPack;
+    if (pack === null) {
+      return;
+    }
+    if (!this.busy && this.hasInk) {
+      this.updateArtDraft();
+      const item: ArtResource = pack.resources[this.artImportIndex];
+      item.id = this.artDraft.id;
+      item.kind = this.artDraft.kind;
+      item.animated = this.artDraft.animated;
+      item.source = this.artDraft.source;
+    }
+    this.loadArtDraft(editResource(pack, index));
+    this.artImportIndex = index;
+    this.exportHint = '已打开 ' + this.artId;
+    this.updateGridSize();
+    this.redraw();
+    this.scheduleSave();
+  }
+
+  private async exportArt(): Promise<void> {
+    const host: Context | undefined = this.getUIContext().getHostContext();
+    if (host === undefined) {
+      return;
+    }
+    this.busy = true;
+    try {
+      this.updateArtDraft();
+      const pack: ArtPack = packDraft(this.artDraft);
+      const bytes: Uint8Array = encodeArtFile(JSON.stringify(pack) + '\n');
+      this.flushSave();
+      const name: string = this.artId + '.sjart';
+      const uris: string[] = await new picker.DocumentViewPicker(host).save({ newFileNames: [name] });
+      if (uris.length) {
+        writeArtFile(uris[0], bytes, false);
+        this.exportHint = '已导出 ' + name;
+      }
+    } catch (err) {
+      this.exportHint = (err as Error).message ?? '导出失败';
+      Log.e('art', 'export failed ' + JSON.stringify(err));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private previewArt(): void {
+    this.updateArtDraft();
+    this.stopArtPreview(false);
+    try {
+      const resource: ArtResource = compileDraft(this.artDraft);
+      this.artPreview = resource;
+      const duration: number = artDuration(resource);
+      if (duration === 0) {
+        this.drawArtPreview(Infinity);
+        return;
+      }
+      this.artPreviewStart = Date.now();
+      this.artPreviewing = true;
+      this.drawArtPreview(0);
+      this.artPreviewTimer = setInterval(() => {
+        const elapsed: number = Date.now() - this.artPreviewStart;
+        this.drawArtPreview(elapsed);
+        if (elapsed >= duration) {
+          clearInterval(this.artPreviewTimer);
+          this.artPreviewTimer = -1;
+          this.artPreviewing = false;
+        }
+      }, 16);
+    } catch (err) {
+      this.exportHint = (err as Error).message ?? '预览失败';
+    }
+  }
+
+  private stopArtPreview(redraw: boolean): void {
+    if (this.artPreviewTimer !== -1) {
+      clearInterval(this.artPreviewTimer);
+      this.artPreviewTimer = -1;
+    }
+    this.artPreview = null;
+    this.artPreviewing = false;
+    if (redraw && this.canvasReady) {
+      this.redraw();
+    }
+  }
+
+  /** All nonzero filled subpaths share one winding so overlap has no extra opacity. */
+  private appendArtOutline(x: number, y: number, r: number, priorX: number, priorY: number, priorR: number): void {
+    this.ctx.moveTo(x + r, y);
+    this.ctx.arc(x, y, r, 0, 2 * Math.PI, false);
+    this.ctx.closePath();
+    const n: number = Math.hypot(x - priorX, y - priorY);
+    if (n <= 0 || priorR <= 0) {
+      return;
+    }
+    const dx: number = (priorY - y) / n;
+    const dy: number = (x - priorX) / n;
+    this.ctx.moveTo(priorX - priorR * dx, priorY - priorR * dy);
+    this.ctx.lineTo(x - r * dx, y - r * dy);
+    this.ctx.lineTo(x + r * dx, y + r * dy);
+    this.ctx.lineTo(priorX + priorR * dx, priorY + priorR * dy);
+    this.ctx.closePath();
+  }
+
+  private drawArtInk(strokes: GlyphStroke[], from: number): void {
+    this.ctx.beginPath();
+    this.ctx.fillStyle = INK;
+    for (const stroke of strokes) {
+      for (let i: number = from; i < stroke.points.length; i++) {
+        const p: GlyphPoint = stroke.points[i];
+        const prev: GlyphPoint = i > 0 ? stroke.points[i - 1] : p;
+        this.appendArtOutline(p.x * this.gridSize, p.y * this.gridSize, this.wAt(stroke, p.pressure) / 2,
+          prev.x * this.gridSize, prev.y * this.gridSize, i > 0 ? this.wAt(stroke, prev.pressure) / 2 : 0);
+      }
+    }
+    this.ctx.fill();
+  }
+
+  private drawArtPreview(elapsed: number): void {
+    const resource: ArtResource | null = this.artPreview;
+    if (resource === null || !this.canvasReady) {
+      return;
+    }
+    const scale: number = 0.84 * Math.min(this.gridSize / resource.canvas.width,
+      this.gridSize * this.artRatio / resource.canvas.height);
+    const dx: number = (this.gridSize - resource.canvas.width * scale) / 2;
+    const dy: number = (this.gridSize * this.artRatio - resource.canvas.height * scale) / 2;
+    this.ctx.clearRect(0, 0, this.ctx.width, this.ctx.height);
+    this.ctx.beginPath();
+    const c: number[] | undefined = resource.color.rgba;
+    this.ctx.fillStyle = resource.color.role === 'fixed' && c !== undefined ?
+      'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + c[3] / 255 + ')' :
+      (resource.color.role === 'accent' ? '#5A67AA' : INK);
+    for (const stroke of resource.strokes) {
+      const points: number[][] = artFrame(stroke, elapsed);
+      for (let i: number = 0; i < points.length; i++) {
+        const p: number[] = points[i];
+        const prev: number[] = i > 0 ? points[i - 1] : p;
+        this.appendArtOutline(dx + p[0] * scale, dy + p[1] * scale, p[3] * scale,
+          dx + prev[0] * scale, dy + prev[1] * scale, i > 0 ? prev[3] * scale : 0);
+      }
+    }
+    this.ctx.fill();
+  }
+
   // ---------------------------------------------------------------- 保存与导出
 
   private scheduleSave(): void {
@@ -1135,6 +1625,10 @@ struct Index {
   }
 
   private saveCurrent(): void {
+    if (this.screen === 'free') {
+      this.saveArt();
+      return;
+    }
     const store: GlyphStore | null = this.store;
     const ch: string = this.currentChar();
     if (store === null || ch.length === 0) {

@@ -12,7 +12,7 @@ components/   手绘 UI 组件
 animations/   手绘动画资源
 tools/
   collector/  鸿蒙平板采集器
-  compiler/   Python 字体构建工具
+  compiler/   Python 字体和手绘资源构建工具
 ```
 
 ## 流程
@@ -23,7 +23,7 @@ tools/
 
 ## tools/collector
 
-鸿蒙平板采集器（Stage 模型，ArkTS/ArkUI），只做「按字帖采集」，不含笔记功能。
+鸿蒙平板采集器（Stage 模型，ArkTS/ArkUI），包括「按字帖采集」和「自由手绘」，不含笔记功能。
 
 - 字表：数字、大写字母、小写字母；通用规范汉字表全表 8105 字（一级 3500 / 二级 3000 / 三级 1605）已内置
 - 书写格：田字格 + 基线（0.78）+ x 高度线（0.28）+ 大写字高线（0.08）
@@ -35,6 +35,7 @@ tools/
 - 导出：系统文件保存框 → zip（字形 JSON + meta.json）
 - 运行日志：`filesDir/logs/sujian.log`（超过 512KB 轮转），记录启动、每次落笔的笔型/压感、字形读写、导出结果；首页「日志」可查看和导出
 - 包名 `com.xiwei.sujianhandmade`，SDK `5.0.0(12)`
+- 自由手绘：填写语义 ID，按需调整高宽比、类型和动态开关；可自由绘制、试用线段/圆或椭圆/矩形/箭头/闭合轮廓的识别候选，然后预览或保存 SJART。原笔迹留在本机草稿及导出文件中；已有草稿在导入新包前保留一份备份。
 - 签名材料（p12 / 证书 / profile / 口令）不入库，放本地 `signing/`
 
 构建：
@@ -85,3 +86,20 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 - 外轮廓顺时针、内洞逆时针，符合 TrueType 非零环绕规则
 
 工具源码采用 [Apache-2.0](tools/LICENSE)，见 [NOTICE](tools/NOTICE)。字体、手写字形及其他美术资源的授权另由作者决定。
+
+
+## 自由手绘交付
+
+[公开协议 SJART v1](tools/compiler/SJART.md) · [跨仓联调样本](examples/handdrawn-v1/paired.sjart)
+
+采集器可选导入包中的任一资源继续编辑，单次导出当前项。用编译器生成一组统一的资源和可选静态 SVG：
+
+```bash
+python3 tools/compiler/build_art.py \
+  --input examples/handdrawn-v1/paired-source.json \
+  --output theme.sjart --svg-dir svg
+```
+
+可重复指定 `--input` 批量合并独立导出；用 `--name` 设置新包名。字体构建与现有 SJHW v1 TTF 不受影响。
+
+测试：`python3 -m unittest discover -s tools/compiler` 回归字体和手绘编译器；安装 TypeScript 和 Node 后运行 `tools/collector/tests/test-handdrawn-model.sh`，验证编辑草稿、原始笔迹保留、识别及动态时间轴。ArkUI 触控、文件选择和打包仍需 DevEco SDK 或实际鸿蒙设备验证。
