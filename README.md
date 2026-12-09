@@ -41,7 +41,7 @@ tools/
 - 根 `.gitignore` 已忽略 `/glyphs/private/`、`/art/private/`、`/exports/`、`/glyphs/samples/u*.json` 和采集器导出的 `sujian-glyphs-*.zip`。
 - 公开联调样本在 [`examples/synthetic-glyphs/`](examples/synthetic-glyphs/)：`generate.py` 用椭圆、线段和人工时间轴生成 0、1，不含真实笔迹。`examples/handdrawn-v1/` 仍是人工构造的手绘联调包。
 - 正式编译的输入是仓库外私有目录或采集器备份 ZIP，输出写到 `fonts/`、`icons/`、`components/`、`animations/`。构建器不会改写输入。
-- 发布成品只携带渲染所需的轮廓、处理后几何和相对时间；不携带原始采样、设备信息或实际采集时间。SJART 默认不写可编辑 `source`，本地草稿或合成联调用 `--keep-source`。
+- 发布成品只携带渲染所需的轮廓、处理后几何和相对时间；不携带原始采样、设备信息或实际采集时间。编译器生成的发布 SJART 默认不写可编辑 `source`，本地草稿或合成联调用 `--keep-source`。
 - 采集器的两个导出入口只作**原始笔迹私有备份**，不直接发布；不要在平板上删除 `filesDir/glyphs/` 的采集记录，也不要用成品字体覆盖源 JSON。
 
 历史清理已在所有者授权后执行：`glyphs/samples/u*.json` 已从全部可达历史移除，并强制更新 `main`。旧提交和已合并 PR 的 `refs/pull/*` 仍可能按 SHA 访问，直到按 [GitHub 官方文档](https://docs.github.com/zh/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) 联系 GitHub Support 清除缓存视图和不可达对象；外部克隆、fork 和缓存无法保证撤回。未经所有者明确授权，不再改写历史或强制推送。

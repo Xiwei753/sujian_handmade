@@ -8,7 +8,8 @@
 python3 examples/synthetic-glyphs/generate.py
 python3 tools/compiler/build_font.py \
   --input examples/synthetic-glyphs \
-  --output /tmp/synthetic.ttf --dynamic
+  --output /tmp/synthetic.ttf --dynamic \
+  --family 'Synthetic Fixture' --author 'Synthetic fixture'
 python3 -m unittest discover -s tools/compiler
 ```
 

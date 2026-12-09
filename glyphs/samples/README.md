@@ -7,7 +7,7 @@
 ```
 
 该目录同时保存所有原始文件名、采集元数据和一份带 SHA-256 的备份清单，见私有目录里的
-`MANIFEST.json`。公开仓库不跟踪这些文件；本机的 `/glyphs/samples/u*.json` 已被根
+`MANIFEST.json`。公开仓库不跟踪这些文件；仓库里的 `glyphs/samples/u*.json` 已被根
 `.gitignore` 忽略，即使临时放在这里也不会误提交。
 
 - 不要删除平板 `filesDir/glyphs/` 里的采集记录。
