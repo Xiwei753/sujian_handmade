@@ -7,6 +7,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { picker } from '@kit.CoreFileKit';
 import { GlyphStore } from '../common/GlyphStore';
 import { Log } from '../common/Logger';
+import { pinyinOf } from '../common/Pinyin';
 import { buildCharGroups, CharGroup } from '../common/Charset';
 import { GlyphPoint, GlyphRecord, GlyphStroke } from '../model/GlyphModel';
 import { ArtDraft, ArtPack, ArtResource, artDuration, artFrame, compileDraft, editResource,
@@ -475,7 +476,15 @@ struct Index {
           Text(this.currentChar())
             .fontSize(64)
             .fontColor(INK)
-            .margin({ bottom: 14 })
+          Text(this.pinyinLabel())
+            .fontSize(18)
+            .fontColor('#8A8378')
+            .margin({ top: 4, bottom: 12 })
+        } else {
+          Text(this.sceneLabel())
+            .fontSize(15)
+            .fontColor('#8A8378')
+            .margin({ bottom: 8 })
         }
         Stack() {
           Canvas(this.ctx)
@@ -619,6 +628,24 @@ struct Index {
       return '';
     }
     return this.groups[this.groupIndex].title;
+  }
+
+  private pinyinLabel(): string {
+    const ch: string = this.currentChar();
+    if (ch.length === 0) {
+      return '';
+    }
+    const py: string = pinyinOf(ch);
+    return py.length === 0 ? '' : py;
+  }
+
+  private sceneLabel(): string {
+    const ch: string = this.currentChar();
+    if (ch.length === 0) {
+      return '';
+    }
+    const py: string = pinyinOf(ch);
+    return py.length === 0 ? ch : ch + '　' + py;
   }
 
   private currentChar(): string {
