@@ -491,7 +491,7 @@ struct Index {
             Text(this.currentChar())
               .fontSize(vp2px(this.gridSize).toString() + 'px')
               .fontColor('#F0EBE0')
-              .offset({ y: -0.151 * this.gridSize })
+              .offset({ y: -0.049 * this.gridSize })
               .hitTestBehavior(HitTestMode.None)
           }
           Canvas(this.ctx)
@@ -499,6 +499,8 @@ struct Index {
             .height(this.gridSize)
             .onReady(() => {
               this.canvasReady = true;
+              Log.i('canvas', 'ctxW=' + this.ctx.width.toString() + ' ctxH=' + this.ctx.height.toString()
+                + ' vp2px=' + vp2px(this.gridSize).toString() + ' grid=' + this.gridSize.toString());
               this.redraw();
             })
             .onAreaChange((oldArea: Area, newArea: Area) => {
@@ -1093,16 +1095,16 @@ struct Index {
     ctx.lineTo(size, size / 2);
     ctx.stroke();
 
-    // 基线 0.78、x 高度线 0.28、大写高线 0.08（格子 = 1 em）
+    // 基线 0.88、x 高度线 0.38、大写高线 0.18（格子 = 1 em）
     ctx.beginPath();
     ctx.strokeStyle = GRID_BASE;
     ctx.setLineDash([6, 6]);
-    ctx.moveTo(0, size * 0.78);
-    ctx.lineTo(size, size * 0.78);
-    ctx.moveTo(0, size * 0.28);
-    ctx.lineTo(size, size * 0.28);
-    ctx.moveTo(0, size * 0.08);
-    ctx.lineTo(size, size * 0.08);
+    ctx.moveTo(0, size * 0.88);
+    ctx.lineTo(size, size * 0.88);
+    ctx.moveTo(0, size * 0.38);
+    ctx.lineTo(size, size * 0.38);
+    ctx.moveTo(0, size * 0.18);
+    ctx.lineTo(size, size * 0.18);
     ctx.stroke();
     ctx.setLineDash([]);
   }

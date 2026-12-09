@@ -51,7 +51,7 @@ export class GlyphExportMeta {
   version: number = 1;
   exportedAt: number = 0;
   count: number = 0;
-  grid: string = 'square-1.0';
+  grid: string = 'square-2.0';
   pointTimeUnit: string = 'ns';
 }
 

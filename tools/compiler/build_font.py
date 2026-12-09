@@ -29,7 +29,7 @@ from dynamic_font import add_table
 
 UPM = 1000
 # 采集器书写格里的基线位置（纵向 0 在格子顶部、1 在底部）
-BASELINE = 0.78
+BASELINE = 0.88
 # 常用拉丁字母参考高度（只用于预览，不影响轮廓）
 CAP_HEIGHT = 0.70
 
@@ -424,10 +424,13 @@ def main() -> None:
     parser.add_argument('--speed-ink', action=argparse.BooleanOptionalAction, default=False, help='快笔变细（实验，默认关）')
     parser.add_argument('--tilt-ink', action='store_true', help='按笔身倾角做侧锋（椭圆笔尖）')
     parser.add_argument('--dynamic', action='store_true', help='写入素笺动态笔迹 SJHW 表')
+    parser.add_argument('--baseline', type=float, default=0.88, help='书写格基线位置（旧样本 0.78）')
     parser.add_argument('--author', default='Xiwei753', help='笔迹作者（默认 Xiwei753）')
     parser.add_argument('--license', default='', help='字体授权声明（可选，由作者填写）')
     parser.add_argument('--license-url', default='', help='字体授权链接（可选，由作者填写）')
     args = parser.parse_args()
+    global BASELINE
+    BASELINE = args.baseline
 
     glyphs = load_glyphs(args.input)
     if not glyphs:
