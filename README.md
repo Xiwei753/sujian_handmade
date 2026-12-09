@@ -87,6 +87,15 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 
 工具源码采用 [Apache-2.0](tools/LICENSE)，见 [NOTICE](tools/NOTICE)。字体、手写字形及其他美术资源的授权另由作者决定。
 
+## 字体文件与 PR
+
+本仓库不接收字体文件（`.ttf` / `.otf` / `.woff2`）和字迹数据的 Pull Request：二进制字形没法逐行评审，授权归属也容易混。
+
+- 字体由作者本人用采集器书写、`build_font.py` 生成，直接提交到 `fonts/`，需要分发的走 release
+- 代码、文档、构建脚本欢迎 PR；工具源码的 Apache-2.0 不覆盖字体和笔迹
+
+`fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 31 个字（数字 0–9 和 21 个汉字）直接编译的样本，可以装到系统里先看看效果。
+
 
 ## 自由手绘交付
 
