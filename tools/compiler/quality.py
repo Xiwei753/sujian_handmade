@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """素笺手作 · 书写质量检查
 
-读取采集器导出的字形数据，检查抖动、速度突变、重复描、笔画过短等问题，
-给出「建议重写」清单。字体生成前先跑一遍，省得写完 8000 字才发现问题。
+数据来自采集器导出的字形 JSON；正式检查时把 --input 指向仓库外私有目录或备份 zip。
 
 用法：
     python3 quality.py --input glyphs.zip
-    python3 quality.py --input u0030.json --verbose
+    python3 quality.py --input ~/sujian-private/glyphs/samples --verbose
 """
 
 from __future__ import annotations

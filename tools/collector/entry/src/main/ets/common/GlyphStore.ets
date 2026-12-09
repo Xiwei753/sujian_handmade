@@ -1,6 +1,7 @@
 /*
  * 素笺手作 · 字形本地存储
- * 每个字一个 JSON（filesDir/glyphs/uXXXX.json），导出时打包成 zip 交给电脑端。
+ * 每个字一个 JSON（filesDir/glyphs/uXXXX.json），导出时打包成 zip，作为本地私有备份交给电脑端。
+ * 本类不改写原始采集记录；公开字体由编译器从仓库外私有目录生成。
  */
 
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -140,7 +141,7 @@ export class GlyphStore {
     }
   }
 
-  /** 打包所有已写字形，返回 zip 的沙箱路径。 */
+  /** 打包所有已写字形为原始笔迹备份，返回 zip 的沙箱路径。 */
   async exportZip(): Promise<string> {
     const stamp: number = Date.now();
     const stage: string = this.cacheDir + '/glyph_export_' + stamp.toString();

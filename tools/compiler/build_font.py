@@ -5,8 +5,10 @@
 再组装成 .ttf。基线、x 高度等参数和采集器里的辅助线保持一致。
 
 用法：
-    python3 build_font.py --input glyphs.zip --output out/SujianHand-Regular.ttf
-    python3 build_font.py --input glyphs.zip --output out/x.ttf --preview out/preview.png
+    python3 build_font.py --input ~/sujian-private/glyphs/samples --output fonts/SujianHand-Regular.ttf
+    python3 build_font.py --input sujian-glyphs.zip --output out/x.ttf --preview out/preview.png
+
+输入可以是任意私有目录或采集器导出的 zip；构建器只读输入，不改写原始记录。
 """
 
 from __future__ import annotations
@@ -414,7 +416,7 @@ def write_svg(polys, ch: str, out_dir: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='素笺手作字形包 → TrueType 字体')
-    parser.add_argument('--input', required=True, help='采集器导出的 zip 或解压目录')
+    parser.add_argument('--input', required=True, help='采集器导出的 zip 或解压目录（正式构建建议用仓库外私有目录）')
     parser.add_argument('--output', required=True, help='输出 .ttf 路径')
     parser.add_argument('--family', default='Sujian Hand', help='字体家族名')
     parser.add_argument('--preview', default='', help='可选：输出预览 PNG')

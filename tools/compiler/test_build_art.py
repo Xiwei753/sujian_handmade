@@ -20,7 +20,7 @@ class ArtExportTests(unittest.TestCase):
 
     def test_paired_fixture_and_raw_ink(self):
         source = self.source()
-        pack = compile_pack(source)
+        pack = compile_pack(source, keep_source=True)
         self.assertEqual(encoded(pack), (SAMPLE / "paired.sjart").read_bytes())
         animated, static = pack["resources"]
         self.assertEqual(animated["source"], source["resources"][0]["source"])
@@ -39,6 +39,17 @@ class ArtExportTests(unittest.TestCase):
                     self.assertLess(x + r, item["canvas"]["width"])
                     self.assertLess(y + r, item["canvas"]["height"])
 
+    def test_published_pack_omits_private_source(self):
+        source = self.source()
+        item = source["resources"][0]
+        item["source"]["author"] = "Synthetic fixture"
+        item["source"]["license"] = "CC0-1.0"
+        resource = compile_pack(source)["resources"][0]
+        self.assertNotIn("source", resource)
+        self.assertEqual(resource["author"], "Synthetic fixture")
+        self.assertEqual(resource["license"], "CC0-1.0")
+        self.assertNotIn('"source"', encoded(compile_pack(source)).decode())
+
     def test_clock_reset_is_monotonic(self):
         source = self.source()
         item = source["resources"][0]["source"]
@@ -53,7 +64,8 @@ class ArtExportTests(unittest.TestCase):
         source["resources"][0]["source"]["refinedStrokes"] = source["resources"][0]["source"]["strokes"][2:]
         item = compile_pack(source)["resources"][0]
         self.assertEqual(len(item["strokes"]), 1)
-        self.assertEqual(len(item["source"]["strokes"]), 3)
+        self.assertEqual(len(source["resources"][0]["source"]["strokes"]), 3)
+        self.assertNotIn("source", item)
         self.assertEqual(item["canvas"]["width"], item["canvas"]["height"])
         path = list(ET.fromstring(svg(item)))[0]
         self.assertEqual(path.attrib["fill"], "currentColor")
@@ -89,7 +101,8 @@ class ArtExportTests(unittest.TestCase):
             self.assertEqual(combined["name"], "Batch")
             self.assertNotIn("license", combined)
             self.assertEqual([r["id"] for r in combined["resources"]], ["icon.search", "icon.add"])
-            self.assertEqual(combined["resources"][0]["source"]["license"], "CC0-1.0")
+            self.assertNotIn("source", combined["resources"][0])
+            self.assertEqual(combined["resources"][0]["license"], "CC0-1.0")
             self.assertEqual(sorted(p.name for p in svgs.iterdir()), ["icon.add.svg", "icon.search.svg"])
 
 

@@ -36,3 +36,12 @@ Thumbs.db
 
 # 工具产物
 .dsh-hdc/
+
+# 私有采集源数据与导出：真实笔迹只放仓库外私有目录，不随仓库发布
+/glyphs/private/
+/art/private/
+/exports/
+/glyphs/samples/u*.json
+
+# 采集器导出的原始笔迹 ZIP（sujian-glyphs-<时间戳>.zip）
+sujian-glyphs-*.zip

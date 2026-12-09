@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Compile a drawing source JSON into the standalone .sjart exchange format."""
+"""Compile a drawing source JSON into the standalone .sjart exchange format.
+
+Published output keeps only the canvas, processed strokes and relative time.
+Use --keep-source only for private drafts or synthetic editing fixtures.
+"""
 from __future__ import annotations
 
 import argparse
@@ -76,7 +80,13 @@ def compile_strokes(source: dict, animated: bool) -> tuple[dict, list[dict]]:
     return canvas, strokes
 
 
-def compile_pack(source: dict) -> dict:
+def compile_pack(source: dict, *, keep_source: bool = False) -> dict:
+    """Build a published pack with rendering geometry and relative time only.
+
+    ``keep_source`` embeds the editable raw stylus record for private drafts and
+    synthetic round-trip fixtures. Published packs must leave it off so device
+    metadata and absolute capture timestamps cannot leak.
+    """
     items = source["resources"]
     if not 0 < len(items) <= MAX_RESOURCES:
         raise ValueError("expected 1–128 resources")
@@ -113,7 +123,17 @@ def compile_pack(source: dict) -> dict:
         count += sum(len(s["points"]) for s in strokes)
         if count > MAX_POINTS:
             raise ValueError("too many samples across pack")
-        resource = {k: item[k] for k in ("id", "kind", "color", "animated", "source")}
+        resource = {k: item[k] for k in ("id", "kind", "color", "animated")}
+        for key in ("author", "license"):
+            value = item.get(key)
+            if value is None and isinstance(item.get("source"), dict):
+                value = item["source"].get(key)
+            if value is not None:
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} must be text")
+                resource[key] = value
+        if keep_source:
+            resource["source"] = item["source"]
         resource.update(canvas=canvas, strokes=strokes)
         pack["resources"].append(resource)
     return pack
@@ -162,6 +182,8 @@ def main() -> None:
     cli.add_argument("--name", help="package name when combining inputs")
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--svg-dir", type=Path)
+    cli.add_argument("--keep-source", action="store_true",
+                     help="保留可编辑原始笔迹（仅限私有草稿或合成联调，发布包不要使用）")
     args = cli.parse_args()
     try:
         merged = None
@@ -175,21 +197,20 @@ def main() -> None:
                 merged = {k: v for k, v in source.items() if k in ("name", "author", "license")}
                 merged["resources"] = []
             resources = source["resources"]
-            # A pack may attribute individual sources differently; keep embedded source metadata.
+            # Mixed inputs carry attribution per resource; published packs omit the raw source.
             if len(args.input) > 1:
                 for item in resources:
-                    original = item["source"]
                     for key in ("author", "license"):
-                        if key in source and key not in original:
-                            original[key] = source[key]
+                        if key in source and key not in item:
+                            item[key] = source[key]
             merged["resources"].extend(resources)
         if args.name:
             merged["name"] = args.name
         if len(args.input) > 1:
-            # Mixed authors or licenses are attributed per source, not to the entire pack.
+            # Mixed authors or licenses are attributed per resource, not to the entire pack.
             merged.pop("author", None)
             merged.pop("license", None)
-        pack = compile_pack(merged)
+        pack = compile_pack(merged, keep_source=args.keep_source)
         args.output.write_bytes(encoded(pack))
         if args.svg_dir is not None:
             args.svg_dir.mkdir(parents=True, exist_ok=True)

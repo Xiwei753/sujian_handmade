@@ -178,7 +178,7 @@ struct Index {
         }
         .width('100%')
 
-        Text('照着字格写，写完点「导出字形包」，把 zip 拷到电脑就能生成字体。')
+        Text('照着字格写。写完点「导出原始笔迹（私有备份）」，zip 只作本地备份；发布字体由电脑端编译器生成。')
           .fontSize(13)
           .fontColor('#9A9388')
           .margin({ top: 10 })
@@ -189,7 +189,7 @@ struct Index {
 
       Scroll() {
         Column() {
-          Text('自由手绘 · 制作主题资源')
+          Text('自由手绘 · 采集草稿（私有）')
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -225,7 +225,7 @@ struct Index {
             this.screen = 'logs';
           })
 
-        Text(this.busy ? '正在导出…' : '导出字形包')
+        Text(this.busy ? '正在打包…' : '导出原始笔迹（私有备份）')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
@@ -1218,7 +1218,7 @@ struct Index {
         Text('自由手绘').fontSize(18).fontWeight(FontWeight.Bold).fontColor(INK)
         Blank()
         ModePill({ label: '导入', usable: !this.busy, onTap: () => { this.importArt(); } })
-        ModePill({ label: '导出 .sjart', active: true, usable: !this.busy && this.hasInk,
+        ModePill({ label: '导出原始笔迹（私有备份）', active: true, usable: !this.busy && this.hasInk,
           onTap: () => { this.exportArt(); } })
       }
       .width('100%')
@@ -1524,7 +1524,7 @@ struct Index {
       const uris: string[] = await new picker.DocumentViewPicker(host).save({ newFileNames: [name] });
       if (uris.length) {
         writeArtFile(uris[0], bytes, false);
-        this.exportHint = '已导出 ' + name;
+        this.exportHint = '已导出原始笔迹（私有）';
       }
     } catch (err) {
       this.exportHint = (err as Error).message ?? '导出失败';
@@ -1704,7 +1704,7 @@ struct Index {
         return;
       }
       this.copyToUri(zipPath, uris[0]);
-      this.exportHint = '已导出 ' + name + '（' + written.toString() + ' 字）';
+      this.exportHint = '已导出原始笔迹 ' + name + '（' + written.toString() + ' 字，私有）';
       Log.i('export', 'ok ' + name + ' count=' + written.toString());
     } catch (err) {
       this.exportHint = '导出失败，请重试';

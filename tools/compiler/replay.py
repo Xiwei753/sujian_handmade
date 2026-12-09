@@ -2,10 +2,10 @@
 """素笺手作 · 笔迹回放
 
 按每个采样点的时间戳逐帧画出来，导出 GIF / MP4 / 采样拼图。
-数据来自采集器导出的 uXXXX.json。
+数据来自采集器导出的 uXXXX.json，或 examples/synthetic-glyphs/ 的合成样本。
 
 用法：
-    python3 replay.py --input u0030.json --gif out/0.gif --mp4 out/0.mp4 --sheet out/0-sheet.png
+    python3 replay.py --input examples/synthetic-glyphs/u0030.json --gif out/0.gif --mp4 out/0.mp4 --sheet out/0-sheet.png
 """
 
 from __future__ import annotations

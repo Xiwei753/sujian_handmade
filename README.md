@@ -6,10 +6,11 @@
 
 ```
 fonts/        字体成品
-glyphs/       原始字形与矢量轮廓
+glyphs/       私有字形目录说明（真实笔迹不入库）与处理后的矢量
 icons/        手绘图标
 components/   手绘 UI 组件
 animations/   手绘动画资源
+examples/     合成联调样本与格式样本
 tools/
   collector/  鸿蒙平板采集器
   compiler/   Python 字体和手绘资源构建工具
@@ -18,8 +19,8 @@ tools/
 ## 流程
 
 1. 平板上打开采集器，按字帖逐字书写（参考 / 描改两种模式）。
-2. 点「导出字形包」，把 zip 存到「文件」。
-3. 电脑上执行 `tools/compiler/build_font.py`，把 zip 变成 `.ttf`。
+2. 点「导出原始笔迹（私有备份）」，把 zip 存到「文件」或作者私有目录。
+3. 电脑上执行 `tools/compiler/build_font.py`，把仓库外私有目录或 zip 变成 `.ttf`；公开联调样本见 `examples/synthetic-glyphs/`。
 
 ## 书写格标准
 
@@ -30,23 +31,36 @@ tools/
 - 参考字按 1 em 渲染，基线与 88% 线对齐；「描改」里照着描即可
 - 编译：`font_x = x × 1000`，`font_y = (0.88 - y) × 1000`，字宽 1000
 
-按参考字描满的汉字，字形高度约 0.86–0.9 em，和思源黑体、HarmonyOS Sans 等标准字体同一比例；拉丁字母落在 x 高度线（0.28）和大写高线（0.08）之间。更早的 0.72 em / 0.78 基线数据仍可用 `--baseline 0.78` 重建；`glyphs/samples/` 已换成新格样本。
+按参考字描满的汉字，字形高度约 0.86–0.9 em，和思源黑体、HarmonyOS Sans 等标准字体同一比例；拉丁字母落在 x 高度线（0.38）和大写高线（0.18）之间。更早的 0.72 em / 0.78 基线数据仍可用 `--baseline 0.78` 重建；公开联调样本在 `examples/synthetic-glyphs/`，真实源数据在仓库外私有目录。
+
+## 私有源数据与发布
+
+真实采集数据（`uXXXX.json`）由作者本地或私有存储保管，不进入公开仓库。本仓库只发布字体、处理后的矢量资源、格式规范和工具源码。
+
+- 作者私有目录示例：`~/sujian-private/`，含 `glyphs/samples/u*.json`、原始文件名和 `MANIFEST.json`（SHA-256、字数、采样点数）。可自行备份或加密同步。
+- 根 `.gitignore` 已忽略 `/glyphs/private/`、`/art/private/`、`/exports/`、`/glyphs/samples/u*.json` 和采集器导出的 `sujian-glyphs-*.zip`。
+- 公开联调样本在 [`examples/synthetic-glyphs/`](examples/synthetic-glyphs/)：`generate.py` 用椭圆、线段和人工时间轴生成 0、1，不含真实笔迹。`examples/handdrawn-v1/` 仍是人工构造的手绘联调包。
+- 正式编译的输入是仓库外私有目录或采集器备份 ZIP，输出写到 `fonts/`、`icons/`、`components/`、`animations/`。构建器不会改写输入。
+- 发布成品只携带渲染所需的轮廓、处理后几何和相对时间；不携带原始采样、设备信息或实际采集时间。SJART 默认不写可编辑 `source`，本地草稿或合成联调用 `--keep-source`。
+- 采集器的两个导出入口只作**原始笔迹私有备份**，不直接发布；不要在平板上删除 `filesDir/glyphs/` 的采集记录，也不要用成品字体覆盖源 JSON。
+
+历史提交里仍有移出前的字迹文件。删除当前文件不会清除历史；外部克隆、fork 和缓存也无法保证撤回。是否需要按 [GitHub 官方文档](https://docs.github.com/zh/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) 用 `git-filter-repo` 清理历史，由仓库所有者先完成独立备份后另行决定。历史改写和强制推送需所有者明确授权，不作为普通代码提交的自动动作。
 
 ## tools/collector
 
 鸿蒙平板采集器（Stage 模型，ArkTS/ArkUI），包括「按字帖采集」和「自由手绘」，不含笔记功能。
 
 - 字表：数字、大写字母、小写字母；通用规范汉字表全表 8105 字（一级 3500 / 二级 3000 / 三级 1605）已内置
-- 书写格：田字格 + 基线（0.78）+ x 高度线（0.28）+ 大写字高线（0.08）
+- 书写格：田字格 + 基线（0.88）+ x 高度线（0.38）+ 大写字高线（0.18）
 - 笔：圆头，笔粗滑杆 3%–14%（默认 7%）；线宽随压感变化（最轻约为设定值的 40%，压满 100%）
 - 笔的硬件事件：捏一下笔杆 = 橡皮开/关，双击笔杆 = 撤销（需要设备带手写笔服务，没有时自动忽略）
 - 每个点记录 `x / y / pressure / tiltX / tiltY / roll / speed / t`，坐标按格宽归一化；`speed` 为格宽/秒，`roll` 为笔杆旋转角，`t` 是开机以来的纳秒
 - 每个字自动保存为 `filesDir/glyphs/uXXXX.json`
 - 支持断点续写、橡皮、撤销、重做、清空
-- 导出：系统文件保存框 → zip（字形 JSON + meta.json）
+- 导出原始笔迹（私有备份）：系统文件保存框 → zip（原始字形 JSON + meta.json）
 - 运行日志：`filesDir/logs/sujian.log`（超过 512KB 轮转），记录启动、每次落笔的笔型/压感、字形读写、导出结果；首页「日志」可查看和导出
 - 包名 `com.xiwei.sujianhandmade`，SDK `5.0.0(12)`
-- 自由手绘：填写语义 ID，按需调整高宽比、类型和动态开关；可自由绘制、试用线段/圆或椭圆/矩形/箭头/闭合轮廓的识别候选，然后预览或保存 SJART。原笔迹留在本机草稿及导出文件中；已有草稿在导入新包前保留一份备份。
+- 自由手绘：填写语义 ID，按需调整高宽比、类型和动态开关；可自由绘制、试用线段/圆或椭圆/矩形/箭头/闭合轮廓的识别候选，然后预览或保存 SJART。原笔迹只留在本机草稿与私有导出中，发布包由编译器另出；已有草稿在导入新包前保留一份备份。
 - 签名材料（p12 / 证书 / profile / 口令）不入库，放本地 `signing/`
 
 构建：
@@ -60,12 +74,12 @@ hvigorw assembleHap --mode module -p product=default -p module=entry@default -p 
 
 ## tools/compiler
 
-字形包 → TrueType 字体。笔迹是「中心线 + 笔宽」，构建时按每个点的压感算出半径（与 App 一致的 40%–100%），沿中心线扩成变宽轮廓并合并，再交给 fontTools 组装。
+字形包 → TrueType 字体。输入是仓库外私有目录或采集器备份 zip，笔迹是「中心线 + 笔宽」，构建时按每个点的压感算出半径（与 App 一致的 40%–100%），沿中心线扩成变宽轮廓并合并，再交给 fontTools 组装。
 
 ```bash
 python3 -m pip install --user fonttools shapely pillow
 python3 tools/compiler/build_font.py \
-  --input sujian-glyphs.zip \
+  --input ~/sujian-private/glyphs/samples \
   --output fonts/SujianHand-Regular.ttf \
   --preview fonts/preview.png \
   --svg-dir glyphs/svg
@@ -78,22 +92,22 @@ python3 tools/compiler/build_font.py \
 `--tilt-ink` 按笔身倾角做侧锋（椭圆笔尖，法线方向变宽，默认关）。
 `--weight 0.6 / 1.0 / 1.5` 同一份数据出细体/常规/粗体。
 
-加 `--dynamic` 即在同一 TTF 写入 [SJHW 时间轴](tools/compiler/SJHW.md)。普通字体应用仍按标准 TrueType 显示；支持 SJHW 的素笺可以按笔顺、速度、压感播放。可用 `--author` 指定笔迹作者（默认 Xiwei753），`--license`、`--license-url` 按作者授权填写字体 name 表；默认不附加许可。可从 [fonts/](fonts/) 取数字 0、1 的联调样本。
+加 `--dynamic` 即在同一 TTF 写入 [SJHW 时间轴](tools/compiler/SJHW.md)。普通字体应用仍按标准 TrueType 显示；支持 SJHW 的素笺可以按笔顺、速度、压感播放。该表只写轮廓、处理后几何和相对毫秒，不写原始采样、设备信息或实际采集时间。可用 `--author` 指定笔迹作者（默认 Xiwei753），`--license`、`--license-url` 按作者授权填写字体 name 表；默认不附加许可。可从 [fonts/](fonts/) 取数字 0、1 的联调样本。
 
 配套脚本：
 
 ```bash
 # 笔迹回放（GIF / MP4 / 采样拼图）
-python3 tools/compiler/replay.py --input u0030.json --gif out/0.gif --mp4 out/0.mp4 --sheet out/0-sheet.png
+python3 tools/compiler/replay.py --input examples/synthetic-glyphs/u0030.json --gif out/0.gif --mp4 out/0.mp4 --sheet out/0-sheet.png
 
 # 从动态 TTF 回放 1
 python3 tools/compiler/replay.py --input fonts/sujian-test-dynamic.ttf --char 1 --gif out/1.gif
 
 # 书写质量检查（抖动 / 速度突变 / 重复描）
-python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
+python3 tools/compiler/quality.py --input ~/sujian-private/glyphs/samples --verbose
 ```
 
-- 基线映射：格子纵向 `0.78` 处为基线，格宽对应 1000 单位 em
+- 基线映射：格子纵向 `0.88` 处为基线，格宽对应 1000 单位 em
 - 外轮廓顺时针、内洞逆时针，符合 TrueType 非零环绕规则
 
 工具源码采用 [Apache-2.0](tools/LICENSE)，见 [NOTICE](tools/NOTICE)。字体、手写字形及其他美术资源的授权另由作者决定。
@@ -107,21 +121,27 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 
 Issue 也不受理笔画、字形类反馈（比如“这个字某一笔不对”“字形不好看”）：笔画就是作者本人的手写，改了就不是这个字体了。仓库里的文字内容写错（错别字、说明有误）欢迎提 issue。
 
-`fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 103 个字（数字 0–9 和 92 个汉字）直接编译的样本，可以装到系统里先看看效果；`fonts/SujianHand-Dynamic.ttf` 是同一份数据的动态版，多一张私有 [SJHW](tools/compiler/SJHW.md) 表，供素笺播放笔顺。
+`fonts/SujianHand-Regular.ttf` 是从作者在平板写的 102 个字（数字 0–9 和 92 个汉字）编译的样本，源 JSON 在仓库外私有目录，字体可以直接装到系统里看效果；`fonts/SujianHand-Dynamic.ttf` 是同一份数据的动态版，多一张私有 [SJHW](tools/compiler/SJHW.md) 表，供素笺播放笔顺。
 
 
 ## 自由手绘交付
 
 [公开协议 SJART v1](tools/compiler/SJART.md) · [跨仓联调样本](examples/handdrawn-v1/paired.sjart)
 
-采集器可选导入包中的任一资源继续编辑，单次导出当前项。用编译器生成一组统一的资源和可选静态 SVG：
+采集器可选导入包中的任一资源继续编辑，单次导出当前项；采集器导出的 `.sjart` 是带原始笔迹的私有草稿。发布用的成品由编译器从私有源文件生成，默认不写原始 `source`：
 
 ```bash
+# 发布成品：只带轮廓、处理后几何和相对时间
+python3 tools/compiler/build_art.py \
+  --input ~/sujian-private/art/icon.search.json \
+  --output icons/icon.search.sjart --svg-dir icons/svg
+
+# 合成联调样本保留可编辑源记录（仅供私有草稿/联调）
 python3 tools/compiler/build_art.py \
   --input examples/handdrawn-v1/paired-source.json \
-  --output theme.sjart --svg-dir svg
+  --output examples/handdrawn-v1/paired.sjart --keep-source
 ```
 
-可重复指定 `--input` 批量合并独立导出；用 `--name` 设置新包名。字体构建与现有 SJHW v1 TTF 不受影响。
+可重复指定 `--input` 批量合并独立导出；用 `--name` 设置新包名。混合来源的 `author` / `license` 按资源记录，不提升为整包声明。字体构建与现有 SJHW v1 TTF 不受影响。
 
-测试：`python3 -m unittest discover -s tools/compiler` 回归字体和手绘编译器；安装 TypeScript 和 Node 后运行 `tools/collector/tests/test-handdrawn-model.sh`，验证编辑草稿、原始笔迹保留、识别及动态时间轴。ArkUI 触控、文件选择和打包仍需 DevEco SDK 或实际鸿蒙设备验证。
+测试：`python3 -m unittest discover -s tools/compiler` 用 `examples/synthetic-glyphs/` 和 `examples/handdrawn-v1/` 的人工数据回归字体与手绘编译器；安装 TypeScript 和 Node 后运行 `tools/collector/tests/test-handdrawn-model.sh`，验证编辑草稿、原始笔迹保留、识别及动态时间轴。ArkUI 触控、文件选择和打包仍需 DevEco SDK 或实际鸿蒙设备验证。
