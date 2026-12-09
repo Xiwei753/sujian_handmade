@@ -487,10 +487,16 @@ struct Index {
             .margin({ bottom: 8 })
         }
         Stack() {
+          if (this.traceMode) {
+            Text(this.currentChar())
+              .fontSize(vp2px(this.gridSize).toString() + 'px')
+              .fontColor('#F0EBE0')
+              .offset({ y: -0.151 * this.gridSize })
+              .hitTestBehavior(HitTestMode.None)
+          }
           Canvas(this.ctx)
             .width(this.gridSize)
             .height(this.gridSize)
-            .backgroundColor('#FFFFFF')
             .onReady(() => {
               this.canvasReady = true;
               this.redraw();
@@ -504,15 +510,10 @@ struct Index {
               this.handleTouch(event);
             })
 
-          if (this.traceMode) {
-            Text(this.currentChar())
-              .fontSize(this.gridSize * 0.72)
-              .fontColor('#F0EBE0')
-              .hitTestBehavior(HitTestMode.None)
-          }
         }
         .width(this.gridSize)
         .height(this.gridSize)
+        .backgroundColor('#FFFFFF')
         .borderRadius(10)
         .border({ width: 1, color: '#E4DFD5' })
         .clip(true)
@@ -644,8 +645,7 @@ struct Index {
     if (ch.length === 0) {
       return '';
     }
-    const py: string = pinyinOf(ch);
-    return py.length === 0 ? ch : ch + '　' + py;
+    return pinyinOf(ch);
   }
 
   private currentChar(): string {
@@ -1093,7 +1093,7 @@ struct Index {
     ctx.lineTo(size, size / 2);
     ctx.stroke();
 
-    // 拉丁字母用的基线（0.82）与 x 高度线（0.5）
+    // 基线 0.78、x 高度线 0.28、大写高线 0.08（格子 = 1 em）
     ctx.beginPath();
     ctx.strokeStyle = GRID_BASE;
     ctx.setLineDash([6, 6]);
