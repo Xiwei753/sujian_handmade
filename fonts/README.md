@@ -6,12 +6,12 @@
 
 ## SujianHand-Regular.ttf
 
-作者在平板上写的 103 个字（数字 `0`–`9`、一级字表前 92 字），由 [glyphs/samples/](../glyphs/samples/) 编译，按新格（基线 0.88、格子 1 em）生成，笔宽随压感变化。可直接安装试用；字体授权以作者声明为准，不适用工具源码的 Apache-2.0。
+作者在平板上写的 103 个字（数字 `0`–`9`、一级字表前 92 字），由 [glyphs/samples/](../glyphs/samples/) 编译，按新格（基线 0.88、格子 1 em）生成，笔宽随压感变化，默认按 1.25 倍笔宽加粗。可直接安装试用；字体授权以作者声明为准，不适用工具源码的 Apache-2.0。
 
-    python3 tools/compiler/build_font.py --input glyphs/samples --output fonts/SujianHand-Regular.ttf
+    python3 tools/compiler/build_font.py --input glyphs/samples --output fonts/SujianHand-Regular.ttf --weight 1.25
 
 ## SujianHand-Dynamic.ttf
 
 同一个字体的动态版：TTF 里多一张私有 `SJHW` 表，带笔顺、速度、压感和时间轴，供素笺按手写过程播放；普通字体软件忽略这张表，显示与 `SujianHand-Regular.ttf` 一致。
 
-    python3 tools/compiler/build_font.py --input glyphs/samples --output fonts/SujianHand-Dynamic.ttf --dynamic
+    python3 tools/compiler/build_font.py --input glyphs/samples --output fonts/SujianHand-Dynamic.ttf --dynamic --weight 1.25
