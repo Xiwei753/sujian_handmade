@@ -24,6 +24,7 @@ from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
+from ink_geometry import pressure_radius, stroke_start_ns
 from dynamic_font import add_table
 
 UPM = 1000
@@ -108,8 +109,7 @@ def _stroke_geometry(stroke: dict, weight: float = 1.0, taper: bool = False,
     for p in points:
         press = p.get('pressure', 1.0)
         press = float(press) if isinstance(press, (int, float)) else 1.0
-        press = min(max(press, 0.0), 1.0)
-        r = max(width * (0.4 + 0.6 * press) * UPM / 2.0, 0.35)
+        r = max(pressure_radius(width, press) * UPM, 0.35)
         speed = p.get('speed', 0.0)
         speed = float(speed) if isinstance(speed, (int, float)) else 0.0
         tilt_x = p.get('tiltX', 0.0)
@@ -273,8 +273,7 @@ def _dynamic_glyph(shapes):
             continue
         source_start = shape.samples[0].time_ns
         # Undo/restored strokes may have been recorded after a reboot. Maintain stored pen order.
-        gap = 0 if previous_source_end is None else max(0, source_start - previous_source_end)
-        start_ns = previous_end + gap
+        start_ns = stroke_start_ns(previous_source_end, previous_end, source_start)
         end_ns = start_ns + max(0, shape.end_ns - source_start)
         previous_end = end_ns
         previous_source_end = shape.end_ns
