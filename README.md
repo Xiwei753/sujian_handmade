@@ -94,6 +94,8 @@ python3 tools/compiler/quality.py --input sujian-glyphs.zip --verbose
 - 字体由作者本人用采集器书写、`build_font.py` 生成，直接提交到 `fonts/`，需要分发的走 release
 - 代码、文档、构建脚本欢迎 PR；工具源码的 Apache-2.0 不覆盖字体和笔迹
 
+Issue 也不受理笔画、字形类反馈（比如“这个字某一笔不对”“字形不好看”）：笔画就是作者本人的手写，改了就不是这个字体了。仓库里的文字内容写错（错别字、说明有误）欢迎提 issue。
+
 `fonts/SujianHand-Regular.ttf` 是从 `glyphs/samples/` 里作者在平板写的 31 个字（数字 0–9 和 21 个汉字）直接编译的样本，可以装到系统里先看看效果。
 
 
