@@ -13,12 +13,38 @@
           "storeFile": "./signing/sujian_handmade/key_sujian_handmade.p12",
           "storePassword": "000000285B30B2076B1063E0428D3DD0B0659F82988EE900074765AB9EAE14566C8E584F3644C812015D9B7238816F6957DC7F816F1A193B"
         }
+      },
+      {
+        "name": "release",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "./signing/sujian_release/cert_sujian_release.cer",
+          "keyAlias": "sujian_signing_20261007",
+          "keyPassword": "0000003898EF4762E522AC682112E80ECAE99BA4A35EC892B43FB5026B3375B247694F14BF556FCA0B3F061CCBEBB76B819A694C1D49F1EEC90BA0038650DC844297C3488B6FA80A",
+          "profile": "./signing/sujian_release/profile_sujian-handmade-release.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "./signing/sujian_release/key_sujian_signing.p12",
+          "storePassword": "000000382CDEBD61A59EC0D2DD4CB35F47F3D95E8E17131CD2B14516C38CEEF2B57E359D58FF73F643B060F51748600216BBBD37EBFD9060FC250CE8549BE9CA54B6A2857DF0BBB2"
+        }
       }
     ],
     "products": [
       {
         "name": "default",
         "signingConfig": "default",
+        "targetSdkVersion": "5.0.0(12)",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      },
+      {
+        "name": "store",
+        "signingConfig": "release",
         "targetSdkVersion": "5.0.0(12)",
         "compatibleSdkVersion": "5.0.0(12)",
         "runtimeOS": "HarmonyOS",
@@ -47,7 +73,8 @@
         {
           "name": "default",
           "applyToProducts": [
-            "default"
+            "default",
+            "store"
           ]
         }
       ]

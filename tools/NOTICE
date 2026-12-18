@@ -1,6 +1,13 @@
-素笺手作 (Sujian Handmade) tools
+素笺手作 (Sujian Handmade)
 Copyright 2026 Xiwei753
 
-Apache-2.0 applies to the source code in tools/, including the collector and compiler.
-It does not license fonts, handwriting samples, drawings, icons or other artwork.
-Third-party components retain their own licenses.
+The source code and documentation in this repository are licensed under the
+Apache License, Version 2.0 (see LICENSE at the repository root).
+
+Fonts in fonts/ are licensed under the SIL Open Font License, Version 1.1
+(see fonts/OFL.txt), with Reserved Font Names "Sujian Hand", "SujianHand",
+"Sujian Handmade" and "素笺手作". Modified fonts must not use these reserved
+names, and the fonts may not be sold by themselves.
+
+Apache-2.0 does not license fonts, handwriting samples, drawings, icons or
+other artwork. Third-party components retain their own licenses.

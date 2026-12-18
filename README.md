@@ -19,8 +19,8 @@ tools/
 ## 流程
 
 1. 平板上打开采集器，按字帖逐字书写（参考 / 描改两种模式）。
-2. 点「导出原始笔迹（私有备份）」，把 zip 存到「文件」或作者私有目录。
-3. 电脑上执行 `tools/compiler/build_font.py`，把仓库外私有目录或 zip 变成 `.ttf`；公开联调样本见 `examples/synthetic-glyphs/`。
+2. 点「导出字体（.ttf）」，采集器在平板上直接用内置的纯 ArkTS 字体引擎生成 TrueType 字体并保存；不需要电脑端、Python 或外部程序。
+3. 需要继续加工、生成仓库发布字体或写动态笔迹表时，可用「原始备份」导出 zip，再在电脑上执行 `tools/compiler/build_font.py`；公开联调样本见 `examples/synthetic-glyphs/`。
 
 ## 书写格标准
 
@@ -42,7 +42,7 @@ tools/
 - 公开联调样本在 [`examples/synthetic-glyphs/`](examples/synthetic-glyphs/)：`generate.py` 用椭圆、线段和人工时间轴生成 0、1，不含真实笔迹。`examples/handdrawn-v1/` 仍是人工构造的手绘联调包。
 - 正式编译的输入是仓库外私有目录或采集器备份 ZIP，输出写到 `fonts/`、`icons/`、`components/`、`animations/`。构建器不会改写输入。
 - 发布成品只携带渲染所需的轮廓、处理后几何和相对时间；不携带原始采样、设备信息或实际采集时间。编译器生成的发布 SJART 默认不写可编辑 `source`，本地草稿或合成联调用 `--keep-source`。
-- 采集器的两个导出入口只作**原始笔迹私有备份**，不直接发布；不要在平板上删除 `filesDir/glyphs/` 的采集记录，也不要用成品字体覆盖源 JSON。
+- 采集器的「导出字体（.ttf）」在本机直接生成字体；「原始备份」只导出私有笔迹 zip，供电脑端继续加工。不要在平板上删除 `filesDir/glyphs/` 的采集记录，也不要用成品字体覆盖源 JSON。
 
 历史清理已在所有者授权后执行：`glyphs/samples/u*.json` 已从全部可达历史移除，并强制更新 `main`。旧提交和已合并 PR 的 `refs/pull/*` 仍可能按 SHA 访问，直到按 [GitHub 官方文档](https://docs.github.com/zh/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) 联系 GitHub Support 清除缓存视图和不可达对象；外部克隆、fork 和缓存无法保证撤回。未经所有者明确授权，不再改写历史或强制推送。
 
@@ -57,6 +57,7 @@ tools/
 - 每个点记录 `x / y / pressure / tiltX / tiltY / roll / speed / t`，坐标按格宽归一化；`speed` 为格宽/秒，`roll` 为笔杆旋转角，`t` 是开机以来的纳秒
 - 每个字自动保存为 `filesDir/glyphs/uXXXX.json`
 - 支持断点续写、橡皮、撤销、重做、清空
+- 导出字体：系统文件保存框 → `.ttf`（本机纯 ArkTS 生成，不依赖电脑端或第三方字体库；可选动态 SJHW 表、字重、字体名、作者和授权说明）
 - 导出原始笔迹（私有备份）：系统文件保存框 → zip（原始字形 JSON + meta.json）
 - 运行日志：`filesDir/logs/sujian.log`（超过 512KB 轮转），记录启动、每次落笔的笔型/压感、字形读写、导出结果；首页「日志」可查看和导出
 - 包名 `com.xiwei.sujianhandmade`，SDK `5.0.0(12)`
@@ -82,7 +83,9 @@ python3 tools/compiler/build_font.py \
   --input ~/sujian-private/glyphs/samples \
   --output fonts/SujianHand-Regular.ttf \
   --preview fonts/preview.png \
-  --svg-dir glyphs/svg
+  --svg-dir glyphs/svg \
+  --license 'SIL Open Font License 1.1; Reserved Font Names: Sujian Hand, SujianHand, Sujian Handmade, 素笺手作' \
+  --license-url https://openfontlicense.org
 ```
 
 `--svg-dir` 会把每个字的笔迹轨迹额外导出一份 SVG（1000 单位 em），方便在矢量软件里检查或手改。
@@ -92,7 +95,7 @@ python3 tools/compiler/build_font.py \
 `--tilt-ink` 按笔身倾角做侧锋（椭圆笔尖，法线方向变宽，默认关）。
 `--weight 0.6 / 1.0 / 1.5` 同一份数据出细体/常规/粗体。
 
-加 `--dynamic` 即在同一 TTF 写入 [SJHW 时间轴](tools/compiler/SJHW.md)。普通字体应用仍按标准 TrueType 显示；支持 SJHW 的素笺可以按笔顺、速度、压感播放。该表只写轮廓、处理后几何和相对毫秒，不写原始采样、设备信息或实际采集时间。可用 `--author` 指定笔迹作者（默认 Xiwei753），`--license`、`--license-url` 按作者授权填写字体 name 表；默认不附加许可。可从 [fonts/](fonts/) 取数字 0、1 的联调样本。
+加 `--dynamic` 即在同一 TTF 写入 [SJHW 时间轴](tools/compiler/SJHW.md)。普通字体应用仍按标准 TrueType 显示；支持 SJHW 的素笺可以按笔顺、速度、压感播放。该表只写轮廓、处理后几何和相对毫秒，不写原始采样、设备信息或实际采集时间。可用 `--author` 指定笔迹作者（默认 Xiwei753），`--license`、`--license-url` 填写字体 name 表；本仓库字体按 [fonts/OFL.txt](fonts/OFL.txt) 的 SIL OFL 1.1 发布并保留字体名，构建脚本本身不预设许可。可从 [fonts/](fonts/) 取数字 0、1 的联调样本。
 
 配套脚本：
 
@@ -110,14 +113,18 @@ python3 tools/compiler/quality.py --input ~/sujian-private/glyphs/samples --verb
 - 基线映射：格子纵向 `0.88` 处为基线，格宽对应 1000 单位 em
 - 外轮廓顺时针、内洞逆时针，符合 TrueType 非零环绕规则
 
-工具源码采用 [Apache-2.0](tools/LICENSE)，见 [NOTICE](tools/NOTICE)。字体、手写字形及其他美术资源的授权另由作者决定。
+## 许可
+
+- 仓库中的代码、文档和构建脚本采用 [Apache-2.0](LICENSE)，见 [NOTICE](tools/NOTICE)。
+- `fonts/` 中的字体采用 [SIL Open Font License 1.1](fonts/OFL.txt)，保留字体名为 `Sujian Hand`、`SujianHand`、`Sujian Handmade`、`素笺手作`。可以修改和再分发，但只要改了（哪怕只改一笔轮廓），就属于修改版，不得再使用这些保留名称，也不得单独出售字体；修改版同样必须按 OFL 1.1 分发。
+- 手写字形、原始笔迹、图标和其他美术资源不由 Apache-2.0 覆盖，授权另行声明；`fonts/` 的字体许可也不自动覆盖未随仓库发布的笔迹源数据。
 
 ## 字体文件与 PR
 
 本仓库不接收字体文件（`.ttf` / `.otf` / `.woff2`）和字迹数据的 Pull Request：二进制字形没法逐行评审，授权归属也容易混。
 
 - 字体由作者本人用采集器书写、`build_font.py` 生成，直接提交到 `fonts/`，需要分发的走 release
-- 代码、文档、构建脚本欢迎 PR；工具源码的 Apache-2.0 不覆盖字体和笔迹
+- 代码、文档、构建脚本欢迎 PR；Apache-2.0 不覆盖字体、笔迹和美术资源，字体适用 `fonts/OFL.txt` 的 OFL 1.1
 
 Issue 也不受理笔画、字形类反馈（比如“这个字某一笔不对”“字形不好看”）：笔画就是作者本人的手写，改了就不是这个字体了。仓库里的文字内容写错（错别字、说明有误）欢迎提 issue。
 
@@ -144,4 +151,4 @@ python3 tools/compiler/build_art.py \
 
 可重复指定 `--input` 批量合并独立导出；用 `--name` 设置新包名。混合来源的 `author` / `license` 按资源记录，不提升为整包声明。字体构建与现有 SJHW v1 TTF 不受影响。
 
-测试：`python3 -m unittest discover -s tools/compiler` 用 `examples/synthetic-glyphs/` 和 `examples/handdrawn-v1/` 的人工数据回归字体与手绘编译器；安装 TypeScript 和 Node 后运行 `tools/collector/tests/test-handdrawn-model.sh`，验证编辑草稿、原始笔迹保留、识别及动态时间轴。ArkUI 触控、文件选择和打包仍需 DevEco SDK 或实际鸿蒙设备验证。
+测试：`python3 -m unittest discover -s tools/compiler` 用 `examples/synthetic-glyphs/` 和 `examples/handdrawn-v1/` 的人工数据回归字体与手绘编译器；安装 TypeScript 和 Node 后运行 `tools/collector/tests/test-handdrawn-model.sh`（编辑草稿、原始笔迹保留、识别及动态时间轴）和 `tools/collector/tests/test-font-export.sh`（本机 TTF 表、校验和、cmap 4/12、轮廓与 SJHW）。ArkUI 触控、文件选择和打包仍需 DevEco SDK 或实际鸿蒙设备验证。

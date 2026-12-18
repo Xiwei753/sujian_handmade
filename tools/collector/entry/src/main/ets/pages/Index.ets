@@ -1,15 +1,19 @@
 /*
  * 素笺手作 · 平板字形采集
- * 按字帖逐字书写，字迹以归一化笔迹保存，导出 zip 交给电脑端生成字体。
+ * 按字帖逐字书写，字迹以归一化笔迹保存；可在本机直接生成 TrueType 字体，
+ * 也可导出 zip 作为私有笔迹备份。
  */
 
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { picker } from '@kit.CoreFileKit';
+import { common, Want } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import { GlyphStore } from '../common/GlyphStore';
 import { Log } from '../common/Logger';
 import { pinyinOf } from '../common/Pinyin';
 import { buildCharGroups, CharGroup } from '../common/Charset';
 import { GlyphPoint, GlyphRecord, GlyphStroke } from '../model/GlyphModel';
+import { buildTtf, FontBuildOptions } from '../model/FontExport';
 import { ArtDraft, ArtPack, ArtResource, artDuration, artFrame, compileDraft, editResource,
   packDraft, parsePack, readDraft } from '../model/HanddrawnPack';
 import { Recognition, recognize } from '../model/ArtRecognition';
@@ -19,6 +23,9 @@ const INK: string = '#2F2A24';
 const PAPER: string = '#F4F1EA';
 const GRID_LINE: string = '#E9E3D7';
 const GRID_BASE: string = '#DED6C6';
+const PRIVACY_POLICY_URL: string = 'https://github.com/Xiwei753/sujian_handmade/blob/main/PRIVACY.md';
+const PRIVACY_POLICY_VERSION: string = '2026-12-18';
+const PRIVACY_PREF_NAME: string = 'sujian_privacy';
 
 @Component
 struct ModePill {
@@ -80,6 +87,15 @@ struct Index {
   @State artImportIndex: number = 0;
   @State artImportCount: number = 0;
   @State artPreviewing: boolean = false;
+  @State fontFamily: string = '我的手写体';
+  @State fontAuthor: string = '';
+  @State fontLicense: string = '';
+  @State fontWeight: number = 150;
+  @State fontDynamic: boolean = true;
+  @State fontCount: number = 0;
+  @State consent: boolean = false;
+  @State privacyChecked: boolean = false;
+  @State privacyHint: string = '';
 
   private artDraft: ArtDraft = new ArtDraft();
   private artRecognition: Recognition | null = null;
@@ -99,29 +115,55 @@ struct Index {
   private lastMidY: number = 0;
   private saveTimer: number = -1;
   private readonly eraserRadiusVp: number = 14;
+  private privacyPref: preferences.Preferences | null = null;
 
   aboutToAppear(): void {
+    this.checkPrivacyConsent();
+  }
+
+  private checkPrivacyConsent(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.privacyPref = preferences.getPreferencesSync(context, { name: PRIVACY_PREF_NAME });
+      const agreed: string = this.privacyPref.getSync('agreedVersion', '') as string;
+      this.consent = agreed === PRIVACY_POLICY_VERSION;
+    } catch (err) {
+      this.consent = false;
+    }
+    if (this.consent) {
+      this.initAfterConsent();
+    }
+  }
+
+  private initAfterConsent(): void {
+    if (this.store !== null) {
+      return;
+    }
     const filesDir: string | undefined = AppStorage.get<string>('filesDir');
     const cacheDir: string | undefined = AppStorage.get<string>('cacheDir');
     if (filesDir === undefined || cacheDir === undefined) {
       return;
     }
+    this.traceMode = AppStorage.get<boolean>('traceMode') ?? false;
+    this.penPercent = AppStorage.get<number>('penPercent') ?? 7;
     this.store = new GlyphStore(filesDir, cacheDir);
     Log.init(filesDir);
     Log.i('app', 'start pen=' + this.penPercent.toString());
-    this.traceMode = AppStorage.get<boolean>('traceMode') ?? false;
-    this.penPercent = AppStorage.get<number>('penPercent') ?? 7;
     this.refreshCounts();
   }
 
   build() {
     Column() {
-      if (this.screen === 'home') {
+      if (!this.consent) {
+        this.PrivacyConsent()
+      } else if (this.screen === 'home') {
         this.Home()
       } else if (this.screen === 'logs') {
         this.Logs()
       } else if (this.screen === 'free') {
         this.FreeCanvas()
+      } else if (this.screen === 'font') {
+        this.FontExportScreen()
       } else {
         this.Writer()
       }
@@ -143,17 +185,176 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (!this.consent) {
+      return false;
+    }
     if (this.screen === 'writer' || this.screen === 'free') {
       if (!this.busy) {
         this.leaveWriter();
       }
       return true;
     }
-    if (this.screen === 'logs') {
+    if (this.screen === 'logs' || this.screen === 'font') {
       this.screen = 'home';
       return true;
     }
     return false;
+  }
+
+  // ---------------------------------------------------------------- 隐私同意
+
+  private agreePrivacy(): void {
+    if (!this.privacyChecked) {
+      return;
+    }
+    try {
+      if (this.privacyPref === null) {
+        const context = getContext(this) as common.UIAbilityContext;
+        this.privacyPref = preferences.getPreferencesSync(context, { name: PRIVACY_PREF_NAME });
+      }
+      this.privacyPref.putSync('agreedVersion', PRIVACY_POLICY_VERSION);
+      this.privacyPref.flushSync();
+    } catch (err) {
+      // 本次会话按已同意处理；保存失败时下次启动会再次询问
+    }
+    this.consent = true;
+    this.initAfterConsent();
+  }
+
+  private exitApp(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      context.terminateSelf().catch(() => {
+        // 退出失败则停在隐私政策页
+      });
+    } catch (err) {
+      // 忽略退出失败
+    }
+  }
+
+  private async showPrivacyPolicy(): Promise<void> {
+    const context = getContext(this) as common.UIAbilityContext;
+    const want: Want = {
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: PRIVACY_POLICY_URL
+    };
+    try {
+      await context.startAbility(want);
+      this.privacyHint = '';
+    } catch (err) {
+      this.privacyHint = '无法打开系统浏览器，请稍后重试';
+    }
+  }
+
+  @Builder
+  PrivacyConsent() {
+    Column() {
+      Text('隐私政策')
+        .fontSize(26)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(INK)
+        .margin({ top: 28 })
+      Text('素笺手记是一款完全离线的手写字形采集工具。使用前请阅读并同意《隐私政策》。')
+        .fontSize(15)
+        .fontColor('#4B4540')
+        .lineHeight(24)
+        .margin({ top: 12 })
+      Scroll() {
+        Column({ space: 12 }) {
+          Text('● 本应用不联网，不收集、不上传任何个人信息，也不申请网络、存储等系统权限。')
+            .fontSize(14)
+            .fontColor('#4B4540')
+            .lineHeight(22)
+            .width('100%')
+          Text('● 你的字形笔迹、字体和备份只保存在本机；只有你主动导出时，才会通过系统文件保存界面写到自选位置。')
+            .fontSize(14)
+            .fontColor('#4B4540')
+            .lineHeight(22)
+            .width('100%')
+          Text('● 本应用不接入广告、统计或第三方数据服务，不会与任何第三方共享你的数据。')
+            .fontSize(14)
+            .fontColor('#4B4540')
+            .lineHeight(22)
+            .width('100%')
+          Text('● 你可以随时清除应用数据或卸载应用，删除本机保存的全部数据。')
+            .fontSize(14)
+            .fontColor('#4B4540')
+            .lineHeight(22)
+            .width('100%')
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 16, bottom: 16 })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#FFFFFF')
+      .borderRadius(12)
+      .margin({ top: 16 })
+      .align(Alignment.Top)
+
+      Text('查看《隐私政策》全文')
+        .fontSize(14)
+        .fontColor('#315F4C')
+        .decoration({ type: TextDecorationType.Underline })
+        .margin({ top: 12 })
+        .onClick(() => {
+          this.showPrivacyPolicy();
+        })
+      if (this.privacyHint.length > 0) {
+        Text(this.privacyHint)
+          .fontSize(12)
+          .fontColor('#B24A3A')
+          .margin({ top: 6 })
+      }
+      Row() {
+        Checkbox({ name: 'privacyAgree', group: 'privacy' })
+          .select(this.privacyChecked)
+          .selectedColor(INK)
+          .width(20)
+          .height(20)
+          .onChange((value: boolean) => {
+            this.privacyChecked = value;
+          })
+        Text('我已阅读并同意《隐私政策》')
+          .fontSize(14)
+          .fontColor('#4B4540')
+          .margin({ left: 6 })
+          .onClick(() => {
+            this.privacyChecked = !this.privacyChecked;
+          })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Start)
+      .margin({ top: 16 })
+
+      Button('同意并继续')
+        .fontSize(16)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.privacyChecked ? INK : '#B8B2A8')
+        .enabled(this.privacyChecked)
+        .width('100%')
+        .height(46)
+        .margin({ top: 14 })
+        .onClick(() => {
+          this.agreePrivacy();
+        })
+      Button('不同意并退出')
+        .fontSize(14)
+        .fontColor('#4B4540')
+        .backgroundColor('#FFFFFF')
+        .width('100%')
+        .height(44)
+        .border({ width: 1, color: '#E2DCD1' })
+        .margin({ top: 10, bottom: 20 })
+        .onClick(() => {
+          this.exitApp();
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 24, right: 24 })
+    .backgroundColor(PAPER)
   }
 
   // ---------------------------------------------------------------- 首页
@@ -163,7 +364,7 @@ struct Index {
     Column() {
       Column() {
         Row() {
-          Text('素笺手作')
+          Text('素笺手记')
             .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -178,7 +379,7 @@ struct Index {
         }
         .width('100%')
 
-        Text('照着字格写。写完点「导出原始笔迹（私有备份）」，zip 只作本地备份；发布字体由电脑端编译器生成。')
+        Text('照着字格写。写完点「导出字体（.ttf）」可在本机直接生成字体；「原始备份」导出私有笔迹 zip。')
           .fontSize(13)
           .fontColor('#9A9388')
           .margin({ top: 10 })
@@ -225,13 +426,26 @@ struct Index {
             this.screen = 'logs';
           })
 
-        Text(this.busy ? '正在打包…' : '导出原始笔迹（私有备份）')
+        Text('导出字体（.ttf）')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
-          .padding({ left: 22, right: 22, top: 11, bottom: 11 })
+          .padding({ left: 18, right: 18, top: 11, bottom: 11 })
           .borderRadius(22)
           .backgroundColor(this.busy ? '#8C877F' : INK)
+          .margin({ right: 10 })
+          .onClick(() => {
+            if (!this.busy) {
+              this.openFontExport();
+            }
+          })
+
+        Text(this.busy ? '正在打包…' : '原始备份')
+          .fontSize(13)
+          .fontColor('#4B4540')
+          .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+          .borderRadius(18)
+          .border({ width: 1, color: '#E2DCD1' })
           .onClick(() => {
             if (!this.busy) {
               this.exportAll();
@@ -247,6 +461,141 @@ struct Index {
       }
       .width('100%')
       .padding({ left: 22, right: 22, top: 8, bottom: 18 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  // ---------------------------------------------------------------- 字体导出
+
+  @Builder
+  FontExportScreen() {
+    Column() {
+      Row({ space: 6 }) {
+        ModePill({ label: '返回', usable: !this.busy, onTap: () => { this.screen = 'home'; } })
+        Text('导出手写字体')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+        Blank()
+        Text('已有 ' + this.fontCount.toString() + ' 个字')
+          .fontSize(12)
+          .fontColor('#8A8378')
+      }
+      .width('100%')
+      .height(54)
+      .padding({ left: 8, right: 16 })
+
+      Scroll() {
+        Column() {
+          Text('本机直接生成 TrueType 字体（.ttf），不需要电脑、Python 或其它外部程序。')
+            .fontSize(13)
+            .fontColor('#8A8378')
+            .width('100%')
+            .margin({ bottom: 16 })
+
+          Text('字体名称')
+            .fontSize(12)
+            .fontColor('#6F6960')
+            .width('100%')
+          TextInput({ text: this.fontFamily, placeholder: '我的手写体' })
+            .maxLength(48)
+            .width('100%')
+            .margin({ top: 6, bottom: 14 })
+            .onChange((value: string) => {
+              this.fontFamily = value;
+            })
+
+          Text('作者（可选，写入版权信息）')
+            .fontSize(12)
+            .fontColor('#6F6960')
+            .width('100%')
+          TextInput({ text: this.fontAuthor, placeholder: '你的名字' })
+            .maxLength(64)
+            .width('100%')
+            .margin({ top: 6, bottom: 14 })
+            .onChange((value: string) => {
+              this.fontAuthor = value;
+            })
+
+          Text('授权说明（可选，例如 SIL OFL 1.1）')
+            .fontSize(12)
+            .fontColor('#6F6960')
+            .width('100%')
+          TextInput({ text: this.fontLicense, placeholder: '不填则不写入授权声明' })
+            .maxLength(512)
+            .width('100%')
+            .margin({ top: 6, bottom: 14 })
+            .onChange((value: string) => {
+              this.fontLicense = value;
+            })
+
+          Row() {
+            Text('笔画粗细')
+              .fontSize(12)
+              .fontColor('#6F6960')
+            Slider({ value: this.fontWeight, min: 100, max: 200, step: 10 })
+              .layoutWeight(1)
+              .margin({ left: 10, right: 10 })
+              .onChange((value: number) => {
+                this.fontWeight = Math.round(value);
+              })
+            Text((this.fontWeight / 100).toFixed(1) + '×')
+              .fontSize(12)
+              .fontColor('#8A8378')
+              .width(44)
+          }
+          .width('100%')
+          .height(46)
+
+          Row() {
+            Text('动态笔迹（写入 SJHW，可按笔顺播放）')
+              .fontSize(12)
+              .fontColor('#6F6960')
+            Blank()
+            ModePill({
+              label: this.fontDynamic ? '开启' : '关闭',
+              active: this.fontDynamic,
+              usable: !this.busy,
+              onTap: () => {
+                this.fontDynamic = !this.fontDynamic;
+              }
+            })
+          }
+          .width('100%')
+          .height(44)
+
+          Text('字体名称、作者和授权说明由你填写；修改他人字体前请先确认原字体许可。')
+            .fontSize(12)
+            .fontColor('#A8A29A')
+            .width('100%')
+            .margin({ top: 8, bottom: 18 })
+
+          Text(this.busy ? '正在生成字体…' : '导出 .ttf')
+            .fontSize(17)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .padding({ left: 32, right: 32, top: 13, bottom: 13 })
+            .borderRadius(24)
+            .backgroundColor(this.busy ? '#8C877F' : INK)
+            .onClick(() => {
+              if (!this.busy) {
+                this.exportFont();
+              }
+            })
+
+          Text(this.exportHint)
+            .fontSize(12)
+            .fontColor('#6F6960')
+            .margin({ top: 12 })
+            .maxLines(3)
+        }
+        .width('100%')
+        .padding({ left: 22, right: 22, bottom: 24 })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
     }
     .width('100%')
     .height('100%')
@@ -702,7 +1051,9 @@ struct Index {
   }
 
   private openChar(index: number): void {
-    this.flushSave();
+    if (this.screen === 'writer') {
+      this.flushSave();
+    }
     this.charIndex = index;
     this.undoStack = [];
     this.redoStack = [];
@@ -1658,6 +2009,9 @@ struct Index {
       this.saveArt();
       return;
     }
+    if (this.screen !== 'writer') {
+      return;
+    }
     const store: GlyphStore | null = this.store;
     const ch: string = this.currentChar();
     if (store === null || ch.length === 0) {
@@ -1669,6 +2023,63 @@ struct Index {
     const ok: boolean = store.save(record);
     if (!ok) {
       Log.e('save', 'failed ch=' + ch + ' strokes=' + this.strokes.length.toString());
+    }
+  }
+
+  private openFontExport(): void {
+    const store: GlyphStore | null = this.store;
+    if (store === null) {
+      return;
+    }
+    this.fontCount = store.writtenCount();
+    this.exportHint = '';
+    this.screen = 'font';
+  }
+
+  private async exportFont(): Promise<void> {
+    const store: GlyphStore | null = this.store;
+    if (store === null) {
+      return;
+    }
+    this.busy = true;
+    this.exportHint = '正在生成字体…';
+    try {
+      const records: GlyphRecord[] = store.loadAll();
+      if (records.length === 0) {
+        this.exportHint = '还没有写过字';
+        return;
+      }
+      const options: FontBuildOptions = new FontBuildOptions();
+      const family: string = this.fontFamily.trim();
+      options.familyName = family.length > 0 ? family : '我的手写体';
+      options.author = this.fontAuthor.trim();
+      options.copyright = options.author.length > 0 ? 'Copyright ' + options.author : '';
+      options.licenseText = this.fontLicense.trim();
+      options.weight = this.fontWeight / 100;
+      options.dynamic = this.fontDynamic;
+      const bytes: Uint8Array = buildTtf(records, options);
+      const ttfPath: string = store.writeTtf(bytes);
+      const name: string = 'sujian-hand-' + Date.now().toString() + '.ttf';
+      const host: Context | undefined = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        this.exportHint = '已生成：' + ttfPath;
+        return;
+      }
+      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(host);
+      const uris: string[] = await docPicker.save({ newFileNames: [name] });
+      if (uris.length === 0) {
+        this.exportHint = '已取消（字体仍在应用缓存内）';
+        Log.i('font', 'cancelled');
+        return;
+      }
+      this.copyToUri(ttfPath, uris[0]);
+      this.exportHint = '已导出 ' + name + '（' + records.length.toString() + ' 字，本机生成）';
+      Log.i('font', 'ok ' + name + ' glyphs=' + records.length.toString());
+    } catch (err) {
+      this.exportHint = (err as Error).message ?? '导出失败，请重试';
+      Log.e('font', 'failed ' + JSON.stringify(err));
+    } finally {
+      this.busy = false;
     }
   }
 

@@ -1,7 +1,7 @@
 /*
  * 素笺手作 · 字形本地存储
- * 每个字一个 JSON（filesDir/glyphs/uXXXX.json），导出时打包成 zip，作为本地私有备份交给电脑端。
- * 本类不改写原始采集记录；公开字体由编译器从仓库外私有目录生成。
+ * 每个字一个 JSON（filesDir/glyphs/uXXXX.json）；可在本机直接生成 .ttf，
+ * 也保留原始 zip 作为私有备份。本类不改写原始采集记录。
  */
 
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -63,6 +63,54 @@ export class GlyphStore {
       hilog.error(DOMAIN, TAG, 'load failed: %{public}s', JSON.stringify(err));
       return null;
     }
+  }
+
+  /** 读取全部已写字形，供本机直接生成字体。 */
+  loadAll(): GlyphRecord[] {
+    const records: GlyphRecord[] = [];
+    try {
+      const files: string[] = fs.listFileSync(this.glyphDir);
+      for (let i = 0; i < files.length; i++) {
+        const f: string = files[i];
+        if (!f.startsWith('u') || !f.endsWith('.json')) {
+          continue;
+        }
+        const hex: string = f.substring(1, f.length - 5);
+        const code: number = parseInt(hex, 16);
+        if (Number.isNaN(code) || code < 0 || code > 0x10ffff ||
+          (code >= 0xd800 && code <= 0xdfff)) {
+          continue;
+        }
+        try {
+          const text: string = fs.readTextSync(this.glyphDir + '/' + f);
+          const rec: GlyphRecord | null = parseGlyph(text);
+          if (rec === null) {
+            continue;
+          }
+          rec.ch = String.fromCodePoint(code);
+          records.push(rec);
+        } catch (err) {
+          hilog.warn(DOMAIN, TAG, 'skip bad glyph: %{public}s', f);
+        }
+      }
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'list failed: %{public}s', JSON.stringify(err));
+    }
+    return records;
+  }
+
+  /** 把生成的 TrueType 字节写入缓存目录，返回可供保存对话框复制的路径。 */
+  writeTtf(bytes: Uint8Array): string {
+    const path: string = this.cacheDir + '/sujian-hand-' + Date.now().toString() + '.ttf';
+    const file = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    try {
+      if (fs.writeSync(file.fd, bytes.buffer as ArrayBuffer) !== bytes.byteLength) {
+        throw new Error('字体写入不完整');
+      }
+    } finally {
+      fs.closeSync(file);
+    }
+    return path;
   }
 
   /** 空笔迹视为删除该字。 */
