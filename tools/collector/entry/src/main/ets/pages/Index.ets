@@ -6,58 +6,33 @@
 
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { picker } from '@kit.CoreFileKit';
-import { common, Want } from '@kit.AbilityKit';
-import { preferences } from '@kit.ArkData';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { CanvasPainter, CanvasTheme } from '../common/CanvasPainter';
+import { ExportTask } from '../common/ExportTask';
 import { GlyphStore } from '../common/GlyphStore';
 import { Log } from '../common/Logger';
 import { pinyinOf } from '../common/Pinyin';
+import { PrivacyStore } from '../common/PrivacyStore';
+import { StrokeMath } from '../common/StrokeMath';
 import { buildCharGroups, CharGroup } from '../common/Charset';
 import { GlyphPoint, GlyphRecord, GlyphStroke } from '../model/GlyphModel';
-import { buildTtf, FontBuildOptions } from '../model/FontExport';
-import { ArtDraft, ArtPack, ArtResource, artDuration, artFrame, compileDraft, editResource,
+import { ArtDraft, ArtPack, ArtResource, artDuration, compileDraft, editResource,
   packDraft, parsePack, readDraft } from '../model/HanddrawnPack';
 import { Recognition, recognize } from '../model/ArtRecognition';
 import { encodeArtFile, readArtFile, writeArtFile } from '../common/ArtFile';
-
-const INK: string = '#2F2A24';
-const PAPER: string = '#F4F1EA';
-const GRID_LINE: string = '#E9E3D7';
-const GRID_BASE: string = '#DED6C6';
-const PRIVACY_POLICY_URL: string = 'https://github.com/Xiwei753/sujian_handmade/blob/main/PRIVACY.md';
-const PRIVACY_POLICY_VERSION: string = '2026-12-18';
-const PRIVACY_PREF_NAME: string = 'sujian_privacy';
-
-@Component
-struct ModePill {
-  @Prop label: string = '';
-  @Prop active: boolean = false;
-  @Prop usable: boolean = true;
-  onTap: () => void = () => {
-  };
-
-  build() {
-    Text(this.label)
-      .fontSize(13)
-      .fontWeight(FontWeight.Medium)
-      .fontColor(this.usable ? (this.active ? '#FFFFFF' : '#4B4540') : '#C6C0B6')
-      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-      .borderRadius(16)
-      .backgroundColor(this.active && this.usable ? INK : '#FFFFFF')
-      .border({ width: 1, color: this.active && this.usable ? INK : '#E7E3DA' })
-      .margin({ right: 6 })
-      .onClick(() => {
-        if (this.usable) {
-          this.onTap();
-        }
-      })
-  }
-}
+import { FontExportView } from '../views/FontExportView';
+import { FreeCanvasView } from '../views/FreeCanvasView';
+import { HomeView } from '../views/HomeView';
+import { LogsView } from '../views/LogsView';
+import { PrivacyConsentView } from '../views/PrivacyConsentView';
+import { WriterView } from '../views/WriterView';
 
 @Entry
 @Component
 struct Index {
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
+  private painter: CanvasPainter = new CanvasPainter(this.ctx);
 
   @State screen: string = 'home';
   @State groups: CharGroup[] = buildCharGroups();
@@ -96,6 +71,8 @@ struct Index {
   @State consent: boolean = false;
   @State privacyChecked: boolean = false;
   @State privacyHint: string = '';
+  @StorageProp('colorMode') @Watch('onColorModeChange') colorMode: ConfigurationConstant.ColorMode =
+    ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
 
   private artDraft: ArtDraft = new ArtDraft();
   private artRecognition: Recognition | null = null;
@@ -115,21 +92,44 @@ struct Index {
   private lastMidY: number = 0;
   private saveTimer: number = -1;
   private readonly eraserRadiusVp: number = 14;
-  private privacyPref: preferences.Preferences | null = null;
 
   aboutToAppear(): void {
+    this.syncCanvasColors();
     this.checkPrivacyConsent();
   }
 
-  private checkPrivacyConsent(): void {
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      this.privacyPref = preferences.getPreferencesSync(context, { name: PRIVACY_PREF_NAME });
-      const agreed: string = this.privacyPref.getSync('agreedVersion', '') as string;
-      this.consent = agreed === PRIVACY_POLICY_VERSION;
-    } catch (err) {
-      this.consent = false;
+  private onColorModeChange(): void {
+    this.syncCanvasColors();
+    if (this.canvasReady) {
+      this.redraw();
     }
+  }
+
+  /** Canvas 接口需要颜色字符串，从颜色资源按当前深浅色模式取值。 */
+  private resourceColor(res: Resource): string {
+    let value: number = 0;
+    try {
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      value = ctx.resourceManager.getColorSync(res.id);
+    } catch (err) {
+      value = 0;
+    }
+    const hex: string = (value & 0xFFFFFF).toString(16).padStart(6, '0');
+    return '#' + hex;
+  }
+
+  private syncCanvasColors(): void {
+    const theme: CanvasTheme = new CanvasTheme();
+    theme.ink = this.resourceColor($r('app.color.canvas_ink'));
+    theme.gridLine = this.resourceColor($r('app.color.grid_line'));
+    theme.gridBase = this.resourceColor($r('app.color.grid_base'));
+    theme.artAccent = this.resourceColor($r('app.color.art_accent'));
+    this.painter.setTheme(theme);
+  }
+
+  private checkPrivacyConsent(): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    this.consent = PrivacyStore.isAgreed(context);
     if (this.consent) {
       this.initAfterConsent();
     }
@@ -155,22 +155,225 @@ struct Index {
   build() {
     Column() {
       if (!this.consent) {
-        this.PrivacyConsent()
+        PrivacyConsentView({
+          privacyChecked: $privacyChecked,
+          privacyHint: this.privacyHint,
+          onAgree: () => {
+            this.agreePrivacy();
+          },
+          onExit: () => {
+            this.exitApp();
+          },
+          onShowPolicy: () => {
+            this.showPrivacyPolicy();
+          }
+        })
       } else if (this.screen === 'home') {
-        this.Home()
+        HomeView({
+          groups: this.groups,
+          counts: this.counts,
+          totalWritten: this.totalWritten,
+          busy: this.busy,
+          exportHint: this.exportHint,
+          onOpenArt: () => {
+            this.openArt();
+          },
+          onOpenGroup: (index: number) => {
+            this.openGroup(index);
+          },
+          onOpenLogs: () => {
+            Log.i('ui', 'open logs');
+            this.screen = 'logs';
+          },
+          onOpenFontExport: () => {
+            this.openFontExport();
+          },
+          onExportAll: () => {
+            this.exportAll();
+          }
+        })
       } else if (this.screen === 'logs') {
-        this.Logs()
+        LogsView({
+          exportHint: this.exportHint,
+          onBack: () => {
+            this.screen = 'home';
+          },
+          onExport: () => {
+            this.exportLogs();
+          }
+        })
       } else if (this.screen === 'free') {
-        this.FreeCanvas()
+        FreeCanvasView({
+          busy: this.busy,
+          hasInk: this.hasInk,
+          eraserOn: this.eraserOn,
+          canUndo: this.canUndo,
+          canRedo: this.canRedo,
+          artName: $artName,
+          artId: $artId,
+          artKind: $artKind,
+          artAnimated: this.artAnimated,
+          artRatioText: $artRatioText,
+          artImportCount: this.artImportCount,
+          artImportIndex: this.artImportIndex,
+          artPreviewing: this.artPreviewing,
+          exportHint: this.exportHint,
+          artFitLabel: this.artFitLabel,
+          artSelectedFit: this.artSelectedFit,
+          showFitControl: this.artFitLabel.length > 0 && (this.artRecognition !== null || this.artSelectedFit),
+          penPercent: this.penPercent,
+          gridSize: this.gridSize,
+          artRatio: this.artRatio,
+          ctx: this.ctx,
+          onBack: () => {
+            this.leaveWriter();
+          },
+          onImport: () => {
+            this.importArt();
+          },
+          onExportArt: () => {
+            this.exportArt();
+          },
+          onScheduleSave: () => {
+            this.scheduleSave();
+          },
+          onSubmitRatio: () => {
+            this.setArtRatio(Number(this.artRatioText));
+          },
+          onToggleAnimated: () => {
+            this.artAnimated = !this.artAnimated;
+            this.stopArtPreview(true);
+            this.scheduleSave();
+          },
+          onCycleImport: () => {
+            this.chooseArtResource((this.artImportIndex + 1) % this.artImportCount);
+          },
+          onPenChange: (value: number) => {
+            this.updatePenPercent(value);
+          },
+          onEraserToggle: () => {
+            this.eraserOn = !this.eraserOn;
+          },
+          onUndo: () => {
+            this.undo();
+          },
+          onRedo: () => {
+            this.redo();
+          },
+          onClear: () => {
+            this.clearGlyph();
+          },
+          onRecognize: () => {
+            this.recognizeArt();
+          },
+          onToggleFit: () => {
+            this.toggleArtFit();
+          },
+          onPreviewToggle: () => {
+            if (this.artPreviewing) {
+              this.stopArtPreview(true);
+            } else {
+              this.previewArt();
+            }
+          },
+          onCanvasReady: () => {
+            this.canvasReady = true;
+            this.redraw();
+          },
+          onCanvasAreaChange: () => {
+            if (this.canvasReady) {
+              this.redraw();
+            }
+          },
+          onCanvasTouch: (event: TouchEvent) => {
+            if (!this.busy) {
+              this.handleTouch(event);
+            }
+          }
+        })
       } else if (this.screen === 'font') {
-        this.FontExportScreen()
+        FontExportView({
+          busy: this.busy,
+          fontCount: this.fontCount,
+          fontFamily: $fontFamily,
+          fontAuthor: $fontAuthor,
+          fontLicense: $fontLicense,
+          fontWeight: $fontWeight,
+          fontDynamic: $fontDynamic,
+          exportHint: this.exportHint,
+          onBack: () => {
+            this.screen = 'home';
+          },
+          onExportFont: () => {
+            if (!this.busy) {
+              this.exportFont();
+            }
+          }
+        })
       } else {
-        this.Writer()
+        WriterView({
+          groupTitle: this.groupTitle(),
+          posText: (this.charIndex + 1).toString() + ' / ' + this.groupChars().length.toString(),
+          hasInk: this.hasInk,
+          traceMode: this.traceMode,
+          penPercent: this.penPercent,
+          gridSize: this.gridSize,
+          currentChar: this.currentChar(),
+          pinyinLabel: this.pinyinLabel(),
+          sceneLabel: this.sceneLabel(),
+          eraserOn: this.eraserOn,
+          canUndo: this.canUndo,
+          canRedo: this.canRedo,
+          canPrev: this.charIndex > 0,
+          canNext: this.charIndex < this.groupChars().length - 1,
+          ctx: this.ctx,
+          onBack: () => {
+            this.leaveWriter();
+          },
+          onTraceMode: (trace: boolean) => {
+            this.setTraceMode(trace);
+          },
+          onPrev: () => {
+            this.prevChar();
+          },
+          onToggleEraser: () => {
+            this.eraserOn = !this.eraserOn;
+          },
+          onUndo: () => {
+            this.undo();
+          },
+          onRedo: () => {
+            this.redo();
+          },
+          onClear: () => {
+            this.clearGlyph();
+          },
+          onNext: () => {
+            this.nextChar();
+          },
+          onPenChange: (value: number) => {
+            this.updatePenPercent(value);
+          },
+          onCanvasReady: () => {
+            this.canvasReady = true;
+            Log.i('canvas', 'ctxW=' + this.ctx.width.toString() + ' ctxH=' + this.ctx.height.toString()
+              + ' vp2px=' + vp2px(this.gridSize).toString() + ' grid=' + this.gridSize.toString());
+            this.redraw();
+          },
+          onCanvasAreaChange: () => {
+            if (this.canvasReady) {
+              this.redraw();
+            }
+          },
+          onCanvasTouch: (event: TouchEvent) => {
+            this.handleTouch(event);
+          }
+        })
       }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(PAPER)
+    .backgroundColor($r('app.color.page_background'))
     .onAreaChange((oldArea: Area, newArea: Area) => {
       const w: Length = newArea.width;
       const h: Length = newArea.height;
@@ -207,763 +410,32 @@ struct Index {
     if (!this.privacyChecked) {
       return;
     }
-    try {
-      if (this.privacyPref === null) {
-        const context = getContext(this) as common.UIAbilityContext;
-        this.privacyPref = preferences.getPreferencesSync(context, { name: PRIVACY_PREF_NAME });
-      }
-      this.privacyPref.putSync('agreedVersion', PRIVACY_POLICY_VERSION);
-      this.privacyPref.flushSync();
-    } catch (err) {
-      // 本次会话按已同意处理；保存失败时下次启动会再次询问
-    }
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    PrivacyStore.agree(context);
     this.consent = true;
     this.initAfterConsent();
   }
 
   private exitApp(): void {
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      context.terminateSelf().catch(() => {
-        // 退出失败则停在隐私政策页
-      });
-    } catch (err) {
-      // 忽略退出失败
-    }
+    PrivacyStore.exitApp(getContext(this) as common.UIAbilityContext);
   }
 
   private async showPrivacyPolicy(): Promise<void> {
-    const context = getContext(this) as common.UIAbilityContext;
-    const want: Want = {
-      action: 'ohos.want.action.viewData',
-      entities: ['entity.system.browsable'],
-      uri: PRIVACY_POLICY_URL
-    };
-    try {
-      await context.startAbility(want);
-      this.privacyHint = '';
-    } catch (err) {
-      this.privacyHint = '无法打开系统浏览器，请稍后重试';
-    }
+    const ok: boolean = await PrivacyStore.openPolicy(getContext(this) as common.UIAbilityContext);
+    this.privacyHint = ok ? '' : '无法打开系统浏览器，请稍后重试';
   }
 
-  @Builder
-  PrivacyConsent() {
-    Column() {
-      Text('隐私政策')
-        .fontSize(26)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .margin({ top: 28 })
-      Text('素笺手记是一款完全离线的手写字形采集工具。使用前请阅读并同意《隐私政策》。')
-        .fontSize(15)
-        .fontColor('#4B4540')
-        .lineHeight(24)
-        .margin({ top: 12 })
-      Scroll() {
-        Column({ space: 12 }) {
-          Text('● 本应用不联网，不收集、不上传任何个人信息，也不申请网络、存储等系统权限。')
-            .fontSize(14)
-            .fontColor('#4B4540')
-            .lineHeight(22)
-            .width('100%')
-          Text('● 你的字形笔迹、字体和备份只保存在本机；只有你主动导出时，才会通过系统文件保存界面写到自选位置。')
-            .fontSize(14)
-            .fontColor('#4B4540')
-            .lineHeight(22)
-            .width('100%')
-          Text('● 本应用不接入广告、统计或第三方数据服务，不会与任何第三方共享你的数据。')
-            .fontSize(14)
-            .fontColor('#4B4540')
-            .lineHeight(22)
-            .width('100%')
-          Text('● 你可以随时清除应用数据或卸载应用，删除本机保存的全部数据。')
-            .fontSize(14)
-            .fontColor('#4B4540')
-            .lineHeight(22)
-            .width('100%')
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 16, bottom: 16 })
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor('#FFFFFF')
-      .borderRadius(12)
-      .margin({ top: 16 })
-      .align(Alignment.Top)
-
-      Text('查看《隐私政策》全文')
-        .fontSize(14)
-        .fontColor('#315F4C')
-        .decoration({ type: TextDecorationType.Underline })
-        .margin({ top: 12 })
-        .onClick(() => {
-          this.showPrivacyPolicy();
-        })
-      if (this.privacyHint.length > 0) {
-        Text(this.privacyHint)
-          .fontSize(12)
-          .fontColor('#B24A3A')
-          .margin({ top: 6 })
-      }
-      Row() {
-        Checkbox({ name: 'privacyAgree', group: 'privacy' })
-          .select(this.privacyChecked)
-          .selectedColor(INK)
-          .width(20)
-          .height(20)
-          .onChange((value: boolean) => {
-            this.privacyChecked = value;
-          })
-        Text('我已阅读并同意《隐私政策》')
-          .fontSize(14)
-          .fontColor('#4B4540')
-          .margin({ left: 6 })
-          .onClick(() => {
-            this.privacyChecked = !this.privacyChecked;
-          })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Start)
-      .margin({ top: 16 })
-
-      Button('同意并继续')
-        .fontSize(16)
-        .fontColor('#FFFFFF')
-        .backgroundColor(this.privacyChecked ? INK : '#B8B2A8')
-        .enabled(this.privacyChecked)
-        .width('100%')
-        .height(46)
-        .margin({ top: 14 })
-        .onClick(() => {
-          this.agreePrivacy();
-        })
-      Button('不同意并退出')
-        .fontSize(14)
-        .fontColor('#4B4540')
-        .backgroundColor('#FFFFFF')
-        .width('100%')
-        .height(44)
-        .border({ width: 1, color: '#E2DCD1' })
-        .margin({ top: 10, bottom: 20 })
-        .onClick(() => {
-          this.exitApp();
-        })
-    }
-    .width('100%')
-    .height('100%')
-    .padding({ left: 24, right: 24 })
-    .backgroundColor(PAPER)
-  }
-
-  // ---------------------------------------------------------------- 首页
-
-  @Builder
-  Home() {
-    Column() {
-      Column() {
-        Row() {
-          Text('素笺手记')
-            .fontSize(30)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-          Text('手写字形采集')
-            .fontSize(13)
-            .fontColor('#A8A29A')
-            .margin({ left: 12, bottom: 4 })
-          Blank()
-          Text('已写 ' + this.totalWritten.toString() + ' 字')
-            .fontSize(13)
-            .fontColor('#8A8378')
-        }
-        .width('100%')
-
-        Text('照着字格写。写完点「导出字体（.ttf）」可在本机直接生成字体；「原始备份」导出私有笔迹 zip。')
-          .fontSize(13)
-          .fontColor('#9A9388')
-          .margin({ top: 10 })
-          .width('100%')
-      }
-      .width('100%')
-      .padding({ left: 22, right: 22, top: 22, bottom: 14 })
-
-      Scroll() {
-        Column() {
-          Text('自由手绘 · 采集草稿（私有）')
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .width('100%')
-            .padding(16)
-            .backgroundColor('#FFFFFF')
-            .borderRadius(12)
-            .margin({ bottom: 10 })
-            .onClick(() => {
-              this.openArt();
-            })
-          ForEach(this.groups, (group: CharGroup, index: number) => {
-            this.GroupCard(group, index)
-          }, (group: CharGroup) => group.key)
-        }
-        .width('100%')
-        .padding({ left: 22, right: 22, bottom: 8 })
-      }
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
-
-      Row() {
-        Text('日志')
-          .fontSize(13)
-          .fontColor('#4B4540')
-          .padding({ left: 14, right: 14, top: 9, bottom: 9 })
-          .borderRadius(18)
-          .border({ width: 1, color: '#E2DCD1' })
-          .margin({ right: 10 })
-          .onClick(() => {
-            Log.i('ui', 'open logs');
-            this.screen = 'logs';
-          })
-
-        Text('导出字体（.ttf）')
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
-          .padding({ left: 18, right: 18, top: 11, bottom: 11 })
-          .borderRadius(22)
-          .backgroundColor(this.busy ? '#8C877F' : INK)
-          .margin({ right: 10 })
-          .onClick(() => {
-            if (!this.busy) {
-              this.openFontExport();
-            }
-          })
-
-        Text(this.busy ? '正在打包…' : '原始备份')
-          .fontSize(13)
-          .fontColor('#4B4540')
-          .padding({ left: 14, right: 14, top: 9, bottom: 9 })
-          .borderRadius(18)
-          .border({ width: 1, color: '#E2DCD1' })
-          .onClick(() => {
-            if (!this.busy) {
-              this.exportAll();
-            }
-          })
-
-        Text(this.exportHint)
-          .fontSize(12)
-          .fontColor('#8A8378')
-          .margin({ left: 14 })
-          .maxLines(2)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .padding({ left: 22, right: 22, top: 8, bottom: 18 })
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  // ---------------------------------------------------------------- 字体导出
-
-  @Builder
-  FontExportScreen() {
-    Column() {
-      Row({ space: 6 }) {
-        ModePill({ label: '返回', usable: !this.busy, onTap: () => { this.screen = 'home'; } })
-        Text('导出手写字体')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-        Blank()
-        Text('已有 ' + this.fontCount.toString() + ' 个字')
-          .fontSize(12)
-          .fontColor('#8A8378')
-      }
-      .width('100%')
-      .height(54)
-      .padding({ left: 8, right: 16 })
-
-      Scroll() {
-        Column() {
-          Text('本机直接生成 TrueType 字体（.ttf），不需要电脑、Python 或其它外部程序。')
-            .fontSize(13)
-            .fontColor('#8A8378')
-            .width('100%')
-            .margin({ bottom: 16 })
-
-          Text('字体名称')
-            .fontSize(12)
-            .fontColor('#6F6960')
-            .width('100%')
-          TextInput({ text: this.fontFamily, placeholder: '我的手写体' })
-            .maxLength(48)
-            .width('100%')
-            .margin({ top: 6, bottom: 14 })
-            .onChange((value: string) => {
-              this.fontFamily = value;
-            })
-
-          Text('作者（可选，写入版权信息）')
-            .fontSize(12)
-            .fontColor('#6F6960')
-            .width('100%')
-          TextInput({ text: this.fontAuthor, placeholder: '你的名字' })
-            .maxLength(64)
-            .width('100%')
-            .margin({ top: 6, bottom: 14 })
-            .onChange((value: string) => {
-              this.fontAuthor = value;
-            })
-
-          Text('授权说明（可选，例如 SIL OFL 1.1）')
-            .fontSize(12)
-            .fontColor('#6F6960')
-            .width('100%')
-          TextInput({ text: this.fontLicense, placeholder: '不填则不写入授权声明' })
-            .maxLength(512)
-            .width('100%')
-            .margin({ top: 6, bottom: 14 })
-            .onChange((value: string) => {
-              this.fontLicense = value;
-            })
-
-          Row() {
-            Text('笔画粗细')
-              .fontSize(12)
-              .fontColor('#6F6960')
-            Slider({ value: this.fontWeight, min: 100, max: 200, step: 10 })
-              .layoutWeight(1)
-              .margin({ left: 10, right: 10 })
-              .onChange((value: number) => {
-                this.fontWeight = Math.round(value);
-              })
-            Text((this.fontWeight / 100).toFixed(1) + '×')
-              .fontSize(12)
-              .fontColor('#8A8378')
-              .width(44)
-          }
-          .width('100%')
-          .height(46)
-
-          Row() {
-            Text('动态笔迹（写入 SJHW，可按笔顺播放）')
-              .fontSize(12)
-              .fontColor('#6F6960')
-            Blank()
-            ModePill({
-              label: this.fontDynamic ? '开启' : '关闭',
-              active: this.fontDynamic,
-              usable: !this.busy,
-              onTap: () => {
-                this.fontDynamic = !this.fontDynamic;
-              }
-            })
-          }
-          .width('100%')
-          .height(44)
-
-          Text('字体名称、作者和授权说明由你填写；修改他人字体前请先确认原字体许可。')
-            .fontSize(12)
-            .fontColor('#A8A29A')
-            .width('100%')
-            .margin({ top: 8, bottom: 18 })
-
-          Text(this.busy ? '正在生成字体…' : '导出 .ttf')
-            .fontSize(17)
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
-            .padding({ left: 32, right: 32, top: 13, bottom: 13 })
-            .borderRadius(24)
-            .backgroundColor(this.busy ? '#8C877F' : INK)
-            .onClick(() => {
-              if (!this.busy) {
-                this.exportFont();
-              }
-            })
-
-          Text(this.exportHint)
-            .fontSize(12)
-            .fontColor('#6F6960')
-            .margin({ top: 12 })
-            .maxLines(3)
-        }
-        .width('100%')
-        .padding({ left: 22, right: 22, bottom: 24 })
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .align(Alignment.Top)
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  Logs() {
-    Column() {
-      Row() {
-        Text('返回')
-          .fontSize(15)
-          .fontColor('#4B4540')
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(16)
-          .border({ width: 1, color: '#E2DCD1' })
-          .onClick(() => {
-            this.screen = 'home';
-          })
-
-        Text('运行日志')
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .margin({ left: 14 })
-
-        Blank()
-
-        Text('导出')
-          .fontSize(13)
-          .fontColor('#FFFFFF')
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(16)
-          .backgroundColor(INK)
-          .onClick(() => {
-            this.exportLogs();
-          })
-      }
-      .width('100%')
-      .height(58)
-      .padding({ left: 18, right: 18 })
-      .alignItems(VerticalAlign.Center)
-
-      Text(this.exportHint)
-        .fontSize(12)
-        .fontColor('#8A8378')
-        .width('100%')
-        .padding({ left: 22, right: 22 })
-
-      List() {
-        ListItem() {
-          Text(Log.recent(400))
-            .fontSize(11)
-            .fontColor('#3A352F')
-            .lineHeight(16)
-            .width('100%')
-            .textAlign(TextAlign.Start)
-            .copyOption(CopyOptions.LocalDevice)
-        }
-      }
-      .layoutWeight(1)
-      .scrollBar(BarState.Auto)
-      .padding({ left: 16, right: 16, top: 6, bottom: 12 })
-    }
-    .width('100%')
-    .height('100%')
-  }
+  // ---------------------------------------------------------------- 字体导出与日志
 
   private async exportLogs(): Promise<void> {
     const cacheDir: string | undefined = AppStorage.get<string>('cacheDir');
     if (cacheDir === undefined) {
       return;
     }
-    const name: string = 'sujian-log-' + Date.now().toString() + '.txt';
-    const src: string = Log.copyTo(cacheDir, name);
-    if (src.length === 0) {
-      this.exportHint = '日志还没有生成';
-      return;
+    const msg: string | null = await ExportTask.exportLogs(cacheDir, this.getUIContext().getHostContext());
+    if (msg !== null) {
+      this.exportHint = msg;
     }
-    const host: Context | undefined = this.getUIContext().getHostContext();
-    if (host === undefined) {
-      return;
-    }
-    try {
-      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(host);
-      const uris: string[] = await docPicker.save({ newFileNames: [name] });
-      if (uris.length === 0) {
-        this.exportHint = '已取消';
-        return;
-      }
-      this.copyToUri(src, uris[0]);
-      this.exportHint = '日志已导出：' + name;
-      Log.i('log', 'exported ' + name);
-    } catch (err) {
-      this.exportHint = '日志导出失败';
-      Log.e('log', 'export failed ' + JSON.stringify(err));
-    }
-  }
-
-  @Builder
-  GroupCard(group: CharGroup, index: number) {
-    Row() {
-      Column() {
-        Row() {
-          Text(group.title)
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(group.chars.length > 0 ? INK : '#B7B1A6')
-          Text(group.hint)
-            .fontSize(12)
-            .fontColor('#A8A29A')
-            .margin({ left: 10, bottom: 2 })
-        }
-        .width('100%')
-
-        if (group.chars.length > 0) {
-          Progress({
-            value: this.counts[index],
-            total: group.chars.length,
-            type: ProgressType.Linear
-          })
-            .width('100%')
-            .height(6)
-            .color(INK)
-            .backgroundColor('#EDE8DD')
-            .margin({ top: 12 })
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Column() {
-        Text(group.chars.length > 0 ? (this.counts[index].toString() + ' / ' + group.chars.length.toString()) : '待导入')
-          .fontSize(13)
-          .fontColor(group.chars.length > 0 ? '#6F6960' : '#B7B1A6')
-        if (group.chars.length > 0) {
-          Text(this.counts[index] >= group.chars.length ? '已完成' : '继续写')
-            .fontSize(12)
-            .fontColor('#FFFFFF')
-            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-            .borderRadius(12)
-            .backgroundColor(INK)
-            .margin({ top: 8 })
-        }
-      }
-      .alignItems(HorizontalAlign.End)
-    }
-    .width('100%')
-    .padding({ left: 18, right: 18, top: 16, bottom: 16 })
-    .margin({ bottom: 10 })
-    .borderRadius(16)
-    .backgroundColor('#FFFFFF')
-    .border({ width: 1, color: '#E7E3DA' })
-    .opacity(group.chars.length > 0 ? 1 : 0.7)
-    .onClick(() => {
-      if (group.chars.length > 0) {
-        this.openGroup(index);
-      }
-    })
-  }
-
-  // ---------------------------------------------------------------- 书写页
-
-  @Builder
-  Writer() {
-    Column() {
-      Row() {
-        Text('返回')
-          .fontSize(14)
-          .fontColor('#6F6960')
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(16)
-          .backgroundColor('#FFFFFF')
-          .border({ width: 1, color: '#E7E3DA' })
-          .onClick(() => {
-            this.leaveWriter();
-          })
-
-        Text(this.groupTitle())
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(INK)
-          .margin({ left: 14 })
-
-        Text((this.charIndex + 1).toString() + ' / ' + this.groupChars().length.toString())
-          .fontSize(13)
-          .fontColor('#8A8378')
-          .margin({ left: 8 })
-
-        if (this.hasInk) {
-          Text('已写')
-            .fontSize(11)
-            .fontColor('#FFFFFF')
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(10)
-            .backgroundColor('#2E9E5B')
-            .margin({ left: 10 })
-        }
-
-        Blank()
-
-        ModePill({
-          label: '参考',
-          active: !this.traceMode,
-          usable: true,
-          onTap: () => {
-            this.setTraceMode(false);
-          }
-        })
-        ModePill({
-          label: '描改',
-          active: this.traceMode,
-          usable: true,
-          onTap: () => {
-            this.setTraceMode(true);
-          }
-        })
-      }
-      .width('100%')
-      .height(58)
-      .padding({ left: 18, right: 18 })
-      .alignItems(VerticalAlign.Center)
-
-      this.PenRow()
-
-      Column() {
-        if (!this.traceMode) {
-          Text(this.currentChar())
-            .fontSize(64)
-            .fontColor(INK)
-          Text(this.pinyinLabel())
-            .fontSize(18)
-            .fontColor('#8A8378')
-            .margin({ top: 4, bottom: 12 })
-        } else {
-          Text(this.sceneLabel())
-            .fontSize(15)
-            .fontColor('#8A8378')
-            .margin({ bottom: 8 })
-        }
-        Stack() {
-          if (this.traceMode) {
-            Text(this.currentChar())
-              .fontSize(vp2px(this.gridSize).toString() + 'px')
-              .fontColor('#F0EBE0')
-              .offset({ y: -0.049 * this.gridSize })
-              .hitTestBehavior(HitTestMode.None)
-          }
-          Canvas(this.ctx)
-            .width(this.gridSize)
-            .height(this.gridSize)
-            .onReady(() => {
-              this.canvasReady = true;
-              Log.i('canvas', 'ctxW=' + this.ctx.width.toString() + ' ctxH=' + this.ctx.height.toString()
-                + ' vp2px=' + vp2px(this.gridSize).toString() + ' grid=' + this.gridSize.toString());
-              this.redraw();
-            })
-            .onAreaChange((oldArea: Area, newArea: Area) => {
-              if (this.canvasReady) {
-                this.redraw();
-              }
-            })
-            .onTouch((event: TouchEvent) => {
-              this.handleTouch(event);
-            })
-
-        }
-        .width(this.gridSize)
-        .height(this.gridSize)
-        .backgroundColor('#FFFFFF')
-        .borderRadius(10)
-        .border({ width: 1, color: '#E4DFD5' })
-        .clip(true)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
-
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center, alignItems: ItemAlign.Center }) {
-        ModePill({
-          label: '上一字',
-          active: false,
-          usable: this.charIndex > 0,
-          onTap: () => {
-            this.prevChar();
-          }
-        })
-        ModePill({
-          label: this.eraserOn ? '橡皮中' : '橡皮',
-          active: this.eraserOn,
-          usable: true,
-          onTap: () => {
-            this.eraserOn = !this.eraserOn;
-          }
-        })
-        ModePill({
-          label: '撤销',
-          active: false,
-          usable: this.canUndo,
-          onTap: () => {
-            this.undo();
-          }
-        })
-        ModePill({
-          label: '重做',
-          active: false,
-          usable: this.canRedo,
-          onTap: () => {
-            this.redo();
-          }
-        })
-        ModePill({
-          label: '清空',
-          active: false,
-          usable: this.hasInk,
-          onTap: () => {
-            this.clearGlyph();
-          }
-        })
-        ModePill({
-          label: '下一字',
-          active: false,
-          usable: this.charIndex < this.groupChars().length - 1,
-          onTap: () => {
-            this.nextChar();
-          }
-        })
-      }
-      .width('100%')
-      .padding({ left: 8, right: 8, top: 6, bottom: 14 })
-
-
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  PenRow() {
-    Row() {
-      Text('笔粗')
-        .fontSize(12)
-        .fontColor('#8A8378')
-      Slider({ value: this.penPercent, min: 3, max: 14, step: 1 })
-        .width(150)
-        .margin({ left: 10, right: 12 })
-        .onChange((value: number) => {
-          this.penPercent = Math.round(value);
-          AppStorage.setOrCreate<number>('penPercent', this.penPercent);
-        })
-      Text(this.penPercent.toString() + '%')
-        .fontSize(12)
-        .fontColor('#8A8378')
-        .width(34)
-
-      Blank()
-
-      Circle({ width: this.penPercent * this.gridSize / 100, height: this.penPercent * this.gridSize / 100 })
-        .fill(INK)
-      Text('笔头')
-        .fontSize(11)
-        .fontColor('#B7B1A6')
-        .margin({ left: 8 })
-    }
-    .width('100%')
-    .height(42)
-    .padding({ left: 18, right: 18 })
-    .alignItems(VerticalAlign.Center)
   }
 
   // ---------------------------------------------------------------- 状态与导航
@@ -1107,6 +579,11 @@ struct Index {
     AppStorage.setOrCreate<boolean>('traceMode', trace);
   }
 
+  private updatePenPercent(value: number): void {
+    this.penPercent = Math.round(value);
+    AppStorage.setOrCreate<number>('penPercent', this.penPercent);
+  }
+
   private updateGridSize(): void {
     const byWidth: number = this.viewWidth - 80;
     const free: boolean = this.screen === 'free';
@@ -1157,7 +634,7 @@ struct Index {
     const stroke: GlyphStroke = new GlyphStroke(this.penPercent / 100);
     stroke.penType = event.sourceTool === SourceTool.Pen ? 'stylus' : 'touch';
     this.currentStroke = stroke;
-    const press: number = this.pressureOf(touch, event);
+    const press: number = StrokeMath.pressureOf(touch, event);
     Log.i('pen', 'tool=' + event.sourceTool.toString() + ' pressure=' + press.toFixed(3) +
       ' tilt=' + event.tiltX.toFixed(1) + ',' + event.tiltY.toFixed(1));
     this.appendPoint(stroke, touch.x / this.gridSize, touch.y / this.gridSize,
@@ -1186,9 +663,9 @@ struct Index {
         if (hp.touchObject.id !== this.activeId) {
           continue;
         }
-        let pressure: number = this.pressureOf(hp.touchObject, event);
+        let pressure: number = StrokeMath.pressureOf(hp.touchObject, event);
         if (hp.force > 0) {
-          pressure = this.normalizePressure(hp.force);
+          pressure = StrokeMath.normalizePressure(hp.force);
         }
         this.appendPoint(stroke, hp.touchObject.x / this.gridSize,
           hp.touchObject.y / this.gridSize, pressure, event.tiltX, event.tiltY,
@@ -1198,7 +675,7 @@ struct Index {
       // 历史点不可用时忽略
     }
     this.appendPoint(stroke, touch.x / this.gridSize, touch.y / this.gridSize,
-      this.pressureOf(touch, event), event.tiltX, event.tiltY,
+      StrokeMath.pressureOf(touch, event), event.tiltX, event.tiltY,
       event.rollAngle ?? 0, event.timestamp);
   }
 
@@ -1246,7 +723,7 @@ struct Index {
     point.t = t;
     pts.push(point);
     if (this.screen === 'free') {
-      this.drawArtInk([stroke], pts.length - 1);
+      this.painter.drawArtInk([stroke], pts.length - 1, this.gridSize);
       return;
     }
     const n: number = pts.length;
@@ -1256,8 +733,9 @@ struct Index {
     if (n === 2) {
       const mx: number = (pts[0].x + pts[1].x) / 2;
       const my: number = (pts[0].y + pts[1].y) / 2;
-      const w01: number = (this.wAt(stroke, pts[0].pressure) + this.wAt(stroke, pts[1].pressure)) / 2;
-      this.drawLine(pts[0].x, pts[0].y, mx, my, w01, INK);
+      const w01: number = (this.painter.strokeWidth(stroke, pts[0].pressure)
+        + this.painter.strokeWidth(stroke, pts[1].pressure)) / 2;
+      this.painter.drawLine(pts[0].x, pts[0].y, mx, my, w01, this.gridSize);
       this.lastMidX = mx;
       this.lastMidY = my;
       return;
@@ -1266,8 +744,8 @@ struct Index {
     const cur: GlyphPoint = pts[n - 1];
     const mx: number = (prev.x + cur.x) / 2;
     const my: number = (prev.y + cur.y) / 2;
-    this.drawQuad(this.lastMidX, this.lastMidY, prev.x, prev.y, mx, my,
-      this.wAt(stroke, prev.pressure), INK);
+    this.painter.drawQuad(this.lastMidX, this.lastMidY, prev.x, prev.y, mx, my,
+      this.painter.strokeWidth(stroke, prev.pressure), this.gridSize);
     this.lastMidX = mx;
     this.lastMidY = my;
   }
@@ -1283,11 +761,12 @@ struct Index {
     if (this.screen === 'free') {
       this.invalidateRecognition();
     } else if (n === 1) {
-      this.drawDot(pts[0].x, pts[0].y, this.wAt(stroke, pts[0].pressure) / 2, INK);
+      this.painter.drawDot(pts[0].x, pts[0].y,
+        this.painter.strokeWidth(stroke, pts[0].pressure) / 2, this.gridSize);
     } else if (n >= 2) {
       const last: GlyphPoint = pts[n - 1];
-      this.drawLine(this.lastMidX, this.lastMidY, last.x, last.y,
-        this.wAt(stroke, last.pressure), INK);
+      this.painter.drawLine(this.lastMidX, this.lastMidY, last.x, last.y,
+        this.painter.strokeWidth(stroke, last.pressure), this.gridSize);
     }
     if (n === 0) {
       return;
@@ -1309,7 +788,7 @@ struct Index {
     const keep: GlyphStroke[] = [];
     let hit: boolean = false;
     for (let i = 0; i < this.strokes.length; i++) {
-      if (!hit && this.hitStroke(this.strokes[i], x, y, radius)) {
+      if (!hit && StrokeMath.hitStroke(this.strokes[i], x, y, radius)) {
         hit = true;
         continue;
       }
@@ -1325,46 +804,6 @@ struct Index {
     this.syncInkState();
     this.redraw();
     this.scheduleSave();
-  }
-
-  private hitStroke(stroke: GlyphStroke, x: number, y: number, radius: number): boolean {
-    const pts: GlyphPoint[] = stroke.points;
-    const n: number = pts.length;
-    if (n === 0) {
-      return false;
-    }
-    if (n === 1) {
-      return this.distance(x, y, pts[0].x, pts[0].y) <= radius;
-    }
-    for (let i = 0; i < n - 1; i++) {
-      if (this.segmentDistance(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= radius) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private distance(x0: number, y0: number, x1: number, y1: number): number {
-    const dx: number = x0 - x1;
-    const dy: number = y0 - y1;
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-
-  private segmentDistance(px: number, py: number, x0: number, y0: number, x1: number, y1: number): number {
-    const dx: number = x1 - x0;
-    const dy: number = y1 - y0;
-    const len2: number = dx * dx + dy * dy;
-    if (len2 <= 0.0000001) {
-      return this.distance(px, py, x0, y0);
-    }
-    let t: number = ((px - x0) * dx + (py - y0) * dy) / len2;
-    if (t < 0) {
-      t = 0;
-    }
-    if (t > 1) {
-      t = 1;
-    }
-    return this.distance(px, py, x0 + t * dx, y0 + t * dy);
   }
 
   private undo(): void {
@@ -1415,275 +854,26 @@ struct Index {
   // ---------------------------------------------------------------- 绘制
 
   private redraw(): void {
-    const ctx: CanvasRenderingContext2D = this.ctx;
     const size: number = this.gridSize;
     if (size <= 0) {
       return;
     }
-    ctx.clearRect(0, 0, ctx.width, ctx.height);
     if (this.screen === 'free') {
       if (this.artPreview !== null) {
-        this.drawArtPreview(this.artPreviewing ? Date.now() - this.artPreviewStart : Infinity);
+        if (this.canvasReady) {
+          this.painter.drawArtPreview(this.artPreview, size, this.artRatio,
+            this.artPreviewing ? Date.now() - this.artPreviewStart : Infinity);
+        }
       } else {
-        this.drawArtInk(this.artDraft.source.refinedStrokes ?? this.strokes, 0);
+        this.ctx.clearRect(0, 0, this.ctx.width, this.ctx.height);
+        this.painter.drawArtInk(this.artDraft.source.refinedStrokes ?? this.strokes, 0, size);
       }
       return;
     }
-    this.drawGrid(size);
-    for (let i = 0; i < this.strokes.length; i++) {
-      this.drawWholeStroke(this.strokes[i]);
-    }
-  }
-
-  private drawGrid(size: number): void {
-    const ctx: CanvasRenderingContext2D = this.ctx;
-    ctx.beginPath();
-    ctx.strokeStyle = GRID_LINE;
-    ctx.lineWidth = 1;
-    ctx.moveTo(size / 2, 0);
-    ctx.lineTo(size / 2, size);
-    ctx.moveTo(0, size / 2);
-    ctx.lineTo(size, size / 2);
-    ctx.stroke();
-
-    // 基线 0.88、x 高度线 0.38、大写高线 0.18（格子 = 1 em）
-    ctx.beginPath();
-    ctx.strokeStyle = GRID_BASE;
-    ctx.setLineDash([6, 6]);
-    ctx.moveTo(0, size * 0.88);
-    ctx.lineTo(size, size * 0.88);
-    ctx.moveTo(0, size * 0.38);
-    ctx.lineTo(size, size * 0.38);
-    ctx.moveTo(0, size * 0.18);
-    ctx.lineTo(size, size * 0.18);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  private drawWholeStroke(stroke: GlyphStroke): void {
-    const pts: GlyphPoint[] = stroke.points;
-    const n: number = pts.length;
-    if (n === 0) {
-      return;
-    }
-    if (n === 1) {
-      this.drawDot(pts[0].x, pts[0].y, this.wAt(stroke, pts[0].pressure) / 2, INK);
-      return;
-    }
-    let lastMidX: number = (pts[0].x + pts[1].x) / 2;
-    let lastMidY: number = (pts[0].y + pts[1].y) / 2;
-    const w01: number = (this.wAt(stroke, pts[0].pressure) + this.wAt(stroke, pts[1].pressure)) / 2;
-    this.drawLine(pts[0].x, pts[0].y, lastMidX, lastMidY, w01, INK);
-    for (let i = 1; i < n - 1; i++) {
-      const mx: number = (pts[i].x + pts[i + 1].x) / 2;
-      const my: number = (pts[i].y + pts[i + 1].y) / 2;
-      this.drawQuad(lastMidX, lastMidY, pts[i].x, pts[i].y, mx, my,
-        this.wAt(stroke, pts[i].pressure), INK);
-      lastMidX = mx;
-      lastMidY = my;
-    }
-    this.drawLine(lastMidX, lastMidY, pts[n - 1].x, pts[n - 1].y,
-      this.wAt(stroke, pts[n - 1].pressure), INK);
-  }
-
-  private drawLine(x0: number, y0: number, x1: number, y1: number, width: number, color: string): void {
-    const ctx: CanvasRenderingContext2D = this.ctx;
-    const s: number = this.gridSize;
-    ctx.beginPath();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(width * s, 0.8);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.moveTo(x0 * s, y0 * s);
-    ctx.lineTo(x1 * s, y1 * s);
-    ctx.stroke();
-  }
-
-  private drawQuad(x0: number, y0: number, cx: number, cy: number, x1: number, y1: number,
-    width: number, color: string): void {
-    const ctx: CanvasRenderingContext2D = this.ctx;
-    const s: number = this.gridSize;
-    ctx.beginPath();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(width * s, 0.8);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.moveTo(x0 * s, y0 * s);
-    ctx.quadraticCurveTo(cx * s, cy * s, x1 * s, y1 * s);
-    ctx.stroke();
-  }
-
-  private drawDot(x: number, y: number, radius: number, color: string): void {
-    const ctx: CanvasRenderingContext2D = this.ctx;
-    const s: number = this.gridSize;
-    ctx.beginPath();
-    ctx.fillStyle = color;
-    ctx.arc(x * s, y * s, Math.max(radius * s, 0.8), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  /** 笔宽随压力变化：最轻约 40%，压满 100%。 */
-  private wAt(stroke: GlyphStroke, pressure: number): number {
-    let p: number = pressure;
-    if (p < 0) {
-      p = 0;
-    }
-    if (p > 1) {
-      p = 1;
-    }
-    return stroke.width * (0.4 + 0.6 * p);
-  }
-
-  private pressureOf(touch: TouchObject, event: TouchEvent): number {
-    if (touch.pressure !== undefined && touch.pressure > 0.001) {
-      return this.normalizePressure(touch.pressure);
-    }
-    if (event.pressure !== undefined && event.pressure > 0.001) {
-      return this.normalizePressure(event.pressure);
-    }
-    // 没有压力数据：笔按半压，手指按满压
-    return event.sourceTool === SourceTool.Pen ? 0.5 : 1;
-  }
-
-  private normalizePressure(raw: number): number {
-    let p: number = raw;
-    if (p > 1.2) {
-      p = p / 65535;
-    }
-    if (p < 0.01) {
-      p = 0.01;
-    }
-    if (p > 1) {
-      p = 1;
-    }
-    return p;
+    this.painter.redrawGlyph(this.strokes, size);
   }
 
   // ---------------------------------------------------------------- 自由手绘
-
-  @Builder
-  FreeCanvas() {
-    Column() {
-      Row({ space: 6 }) {
-        ModePill({ label: '返回', usable: !this.busy, onTap: () => this.leaveWriter() })
-        Text('自由手绘').fontSize(18).fontWeight(FontWeight.Bold).fontColor(INK)
-        Blank()
-        ModePill({ label: '导入', usable: !this.busy, onTap: () => { this.importArt(); } })
-        ModePill({ label: '导出原始笔迹（私有备份）', active: true, usable: !this.busy && this.hasInk,
-          onTap: () => { this.exportArt(); } })
-      }
-      .width('100%')
-      .height(54)
-      .padding({ left: 8, right: 8 })
-
-      Row({ space: 8 }) {
-        TextInput({ text: this.artName, placeholder: '资源包名称' })
-          .maxLength(128)
-          .layoutWeight(1)
-          .onChange((value: string) => {
-            this.artName = value;
-            this.scheduleSave();
-          })
-        TextInput({ text: this.artId, placeholder: 'icon.search' })
-          .maxLength(128)
-          .layoutWeight(1)
-          .onChange((value: string) => {
-            this.artId = value;
-            this.scheduleSave();
-          })
-      }
-      .width('100%')
-      .padding({ left: 12, right: 12 })
-
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-        Select([{ value: '图标' }, { value: '装饰' }, { value: '动画' }, { value: '组件' }])
-          .selected(this.artKind)
-          .value(['图标', '装饰', '动画', '组件'][this.artKind])
-          .onSelect((index: number) => {
-            this.artKind = index;
-            this.scheduleSave();
-          })
-        Text('高 / 宽').fontSize(12).fontColor('#6F6960').margin({ left: 6 })
-        TextInput({ text: this.artRatioText, placeholder: '0.7' })
-          .width(64)
-          .maxLength(6)
-          .onChange((value: string) => { this.artRatioText = value; })
-          .onSubmit(() => { this.setArtRatio(Number(this.artRatioText)); })
-        ModePill({ label: this.artAnimated ? '动态' : '静态', active: this.artAnimated, usable: !this.busy,
-          onTap: () => {
-            this.artAnimated = !this.artAnimated;
-            this.stopArtPreview(true);
-            this.scheduleSave();
-          } })
-        if (this.artImportCount > 1) {
-          ModePill({ label: '导入项 ' + (this.artImportIndex + 1).toString() + '/' + this.artImportCount.toString(),
-            usable: !this.busy,
-            onTap: () => this.chooseArtResource((this.artImportIndex + 1) % this.artImportCount) })
-        }
-      }
-      .width('100%')
-      .margin({ top: 6 })
-
-      this.PenRow()
-
-      Column() {
-        Canvas(this.ctx)
-          .width(this.gridSize)
-          .height(this.gridSize * this.artRatio)
-          .backgroundColor('#FFFFFF')
-          .borderRadius(8)
-          .clip(true)
-          .onReady(() => {
-            this.canvasReady = true;
-            this.redraw();
-          })
-          .onAreaChange((_old: Area, _new: Area) => {
-            if (this.canvasReady) {
-              this.redraw();
-            }
-          })
-          .onTouch((event: TouchEvent) => {
-            if (!this.busy) {
-              this.handleTouch(event);
-            }
-          })
-      }
-      .layoutWeight(1)
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-
-      Text(this.exportHint.length ? this.exportHint : this.artFitLabel)
-        .fontSize(12)
-        .fontColor('#6F6960')
-        .maxLines(2)
-        .width('100%')
-        .padding({ left: 12, right: 12 })
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-        ModePill({ label: '橡皮', active: this.eraserOn, usable: !this.busy,
-          onTap: () => { this.eraserOn = !this.eraserOn; } })
-        ModePill({ label: '撤销', usable: !this.busy && this.canUndo, onTap: () => this.undo() })
-        ModePill({ label: '重做', usable: !this.busy && this.canRedo, onTap: () => this.redo() })
-        ModePill({ label: '清空', usable: !this.busy && this.hasInk, onTap: () => this.clearGlyph() })
-        ModePill({ label: '识别', usable: !this.busy && this.hasInk, onTap: () => this.recognizeArt() })
-        if (this.artFitLabel.length && (this.artRecognition !== null || this.artSelectedFit)) {
-          ModePill({ label: this.artSelectedFit ? '保留原样' : '应用候选', active: this.artSelectedFit,
-            usable: !this.busy, onTap: () => this.toggleArtFit() })
-        }
-        ModePill({ label: this.artPreviewing ? '停止预览' : '预览', usable: !this.busy && this.hasInk,
-          onTap: () => {
-            if (this.artPreviewing) {
-              this.stopArtPreview(true);
-            } else {
-              this.previewArt();
-            }
-          } })
-      }
-      .width('100%')
-      .padding({ bottom: 12, top: 6 })
-    }
-    .width('100%')
-    .height('100%')
-  }
 
   private openArt(): void {
     const filesDir: string | undefined = AppStorage.get<string>('filesDir');
@@ -1893,15 +1083,15 @@ struct Index {
       this.artPreview = resource;
       const duration: number = artDuration(resource);
       if (duration === 0) {
-        this.drawArtPreview(Infinity);
+        this.drawArtPreviewFrame(Infinity);
         return;
       }
       this.artPreviewStart = Date.now();
       this.artPreviewing = true;
-      this.drawArtPreview(0);
+      this.drawArtPreviewFrame(0);
       this.artPreviewTimer = setInterval(() => {
         const elapsed: number = Date.now() - this.artPreviewStart;
-        this.drawArtPreview(elapsed);
+        this.drawArtPreviewFrame(elapsed);
         if (elapsed >= duration) {
           clearInterval(this.artPreviewTimer);
           this.artPreviewTimer = -1;
@@ -1925,63 +1115,12 @@ struct Index {
     }
   }
 
-  /** All nonzero filled subpaths share one winding so overlap has no extra opacity. */
-  private appendArtOutline(x: number, y: number, r: number, priorX: number, priorY: number, priorR: number): void {
-    this.ctx.moveTo(x + r, y);
-    this.ctx.arc(x, y, r, 0, 2 * Math.PI, false);
-    this.ctx.closePath();
-    const n: number = Math.hypot(x - priorX, y - priorY);
-    if (n <= 0 || priorR <= 0) {
-      return;
-    }
-    const dx: number = (priorY - y) / n;
-    const dy: number = (x - priorX) / n;
-    this.ctx.moveTo(priorX - priorR * dx, priorY - priorR * dy);
-    this.ctx.lineTo(x - r * dx, y - r * dy);
-    this.ctx.lineTo(x + r * dx, y + r * dy);
-    this.ctx.lineTo(priorX + priorR * dx, priorY + priorR * dy);
-    this.ctx.closePath();
-  }
-
-  private drawArtInk(strokes: GlyphStroke[], from: number): void {
-    this.ctx.beginPath();
-    this.ctx.fillStyle = INK;
-    for (const stroke of strokes) {
-      for (let i: number = from; i < stroke.points.length; i++) {
-        const p: GlyphPoint = stroke.points[i];
-        const prev: GlyphPoint = i > 0 ? stroke.points[i - 1] : p;
-        this.appendArtOutline(p.x * this.gridSize, p.y * this.gridSize, this.wAt(stroke, p.pressure) / 2,
-          prev.x * this.gridSize, prev.y * this.gridSize, i > 0 ? this.wAt(stroke, prev.pressure) / 2 : 0);
-      }
-    }
-    this.ctx.fill();
-  }
-
-  private drawArtPreview(elapsed: number): void {
+  private drawArtPreviewFrame(elapsed: number): void {
     const resource: ArtResource | null = this.artPreview;
     if (resource === null || !this.canvasReady) {
       return;
     }
-    const scale: number = 0.84 * Math.min(this.gridSize / resource.canvas.width,
-      this.gridSize * this.artRatio / resource.canvas.height);
-    const dx: number = (this.gridSize - resource.canvas.width * scale) / 2;
-    const dy: number = (this.gridSize * this.artRatio - resource.canvas.height * scale) / 2;
-    this.ctx.clearRect(0, 0, this.ctx.width, this.ctx.height);
-    this.ctx.beginPath();
-    const c: number[] | undefined = resource.color.rgba;
-    this.ctx.fillStyle = resource.color.role === 'fixed' && c !== undefined ?
-      'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + c[3] / 255 + ')' :
-      (resource.color.role === 'accent' ? '#5A67AA' : INK);
-    for (const stroke of resource.strokes) {
-      const points: number[][] = artFrame(stroke, elapsed);
-      for (let i: number = 0; i < points.length; i++) {
-        const p: number[] = points[i];
-        const prev: number[] = i > 0 ? points[i - 1] : p;
-        this.appendArtOutline(dx + p[0] * scale, dy + p[1] * scale, p[3] * scale,
-          dx + prev[0] * scale, dy + prev[1] * scale, i > 0 ? prev[3] * scale : 0);
-      }
-    }
-    this.ctx.fill();
+    this.painter.drawArtPreview(resource, this.gridSize, this.artRatio, elapsed);
   }
 
   // ---------------------------------------------------------------- 保存与导出
@@ -2044,40 +1183,8 @@ struct Index {
     this.busy = true;
     this.exportHint = '正在生成字体…';
     try {
-      const records: GlyphRecord[] = store.loadAll();
-      if (records.length === 0) {
-        this.exportHint = '还没有写过字';
-        return;
-      }
-      const options: FontBuildOptions = new FontBuildOptions();
-      const family: string = this.fontFamily.trim();
-      options.familyName = family.length > 0 ? family : '我的手写体';
-      options.author = this.fontAuthor.trim();
-      options.copyright = options.author.length > 0 ? 'Copyright ' + options.author : '';
-      options.licenseText = this.fontLicense.trim();
-      options.weight = this.fontWeight / 100;
-      options.dynamic = this.fontDynamic;
-      const bytes: Uint8Array = buildTtf(records, options);
-      const ttfPath: string = store.writeTtf(bytes);
-      const name: string = 'sujian-hand-' + Date.now().toString() + '.ttf';
-      const host: Context | undefined = this.getUIContext().getHostContext();
-      if (host === undefined) {
-        this.exportHint = '已生成：' + ttfPath;
-        return;
-      }
-      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(host);
-      const uris: string[] = await docPicker.save({ newFileNames: [name] });
-      if (uris.length === 0) {
-        this.exportHint = '已取消（字体仍在应用缓存内）';
-        Log.i('font', 'cancelled');
-        return;
-      }
-      this.copyToUri(ttfPath, uris[0]);
-      this.exportHint = '已导出 ' + name + '（' + records.length.toString() + ' 字，本机生成）';
-      Log.i('font', 'ok ' + name + ' glyphs=' + records.length.toString());
-    } catch (err) {
-      this.exportHint = (err as Error).message ?? '导出失败，请重试';
-      Log.e('font', 'failed ' + JSON.stringify(err));
+      this.exportHint = await ExportTask.exportFont(store, this.fontFamily, this.fontAuthor,
+        this.fontLicense, this.fontWeight, this.fontDynamic, this.getUIContext().getHostContext());
     } finally {
       this.busy = false;
     }
@@ -2092,46 +1199,9 @@ struct Index {
     this.busy = true;
     this.exportHint = '正在打包…';
     try {
-      const written: number = store.writtenCount();
-      if (written === 0) {
-        this.exportHint = '还没有写过字';
-        this.busy = false;
-        return;
-      }
-      const zipPath: string = await store.exportZip();
-      const name: string = 'sujian-glyphs-' + Date.now().toString() + '.zip';
-      const host: Context | undefined = this.getUIContext().getHostContext();
-      if (host === undefined) {
-        this.exportHint = '已打包：' + zipPath;
-        this.busy = false;
-        return;
-      }
-      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(host);
-      const uris: string[] = await docPicker.save({ newFileNames: [name] });
-      if (uris.length === 0) {
-        this.exportHint = '已取消（包仍在应用内）';
-        Log.i('export', 'cancelled');
-        this.busy = false;
-        return;
-      }
-      this.copyToUri(zipPath, uris[0]);
-      this.exportHint = '已导出原始笔迹 ' + name + '（' + written.toString() + ' 字，私有）';
-      Log.i('export', 'ok ' + name + ' count=' + written.toString());
-    } catch (err) {
-      this.exportHint = '导出失败，请重试';
-      Log.e('export', 'failed ' + JSON.stringify(err));
+      this.exportHint = await ExportTask.exportAll(store, this.getUIContext().getHostContext());
+    } finally {
+      this.busy = false;
     }
-    this.busy = false;
-  }
-
-  private copyToUri(srcPath: string, uri: string): void {
-    const stat = fs.statSync(srcPath);
-    const buffer: ArrayBuffer = new ArrayBuffer(stat.size);
-    const src = fs.openSync(srcPath, fs.OpenMode.READ_ONLY);
-    fs.readSync(src.fd, buffer);
-    fs.closeSync(src);
-    const dst = fs.openSync(uri, fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-    fs.writeSync(dst.fd, buffer);
-    fs.closeSync(dst);
   }
 }

@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 
@@ -24,12 +24,18 @@ export default class EntryAbility extends UIAbility {
     // 页面通过 AppStorage 拿到沙箱目录，用来读写字形与导出包
     AppStorage.setOrCreate<string>('filesDir', this.context.filesDir);
     AppStorage.setOrCreate<string>('cacheDir', this.context.cacheDir);
+    // 画布用代码取色，需要跟随系统深浅色模式重绘
+    AppStorage.setOrCreate<number>('colorMode', this.context.config.colorMode);
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     } catch (err) {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    AppStorage.setOrCreate<number>('colorMode', newConfig.colorMode);
   }
 
   onDestroy(): void {

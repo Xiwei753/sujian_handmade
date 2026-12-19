@@ -2,7 +2,123 @@
   "color": [
     {
       "name": "start_window_background",
-      "value": "#000000"
+      "value": "#131211"
+    },
+    {
+      "name": "page_background",
+      "value": "#131211"
+    },
+    {
+      "name": "surface",
+      "value": "#1F1D1A"
+    },
+    {
+      "name": "surface_selected",
+      "value": "#35312B"
+    },
+    {
+      "name": "input_background",
+      "value": "#2A2723"
+    },
+    {
+      "name": "input_border",
+      "value": "#7A7368"
+    },
+    {
+      "name": "border",
+      "value": "#454039"
+    },
+    {
+      "name": "text_primary",
+      "value": "#F2EDE4"
+    },
+    {
+      "name": "text_secondary",
+      "value": "#D3CCC0"
+    },
+    {
+      "name": "text_tertiary",
+      "value": "#B0A99D"
+    },
+    {
+      "name": "text_disabled",
+      "value": "#A29B8F"
+    },
+    {
+      "name": "text_hint",
+      "value": "#A29B8F"
+    },
+    {
+      "name": "text_on_accent",
+      "value": "#1B1814"
+    },
+    {
+      "name": "text_on_accent_disabled",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "text_on_success",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "accent",
+      "value": "#EFE7D8"
+    },
+    {
+      "name": "accent_disabled",
+      "value": "#6F6960"
+    },
+    {
+      "name": "success",
+      "value": "#2E7D52"
+    },
+    {
+      "name": "link",
+      "value": "#8FCBB0"
+    },
+    {
+      "name": "error",
+      "value": "#F29A89"
+    },
+    {
+      "name": "progress_track",
+      "value": "#2B2824"
+    },
+    {
+      "name": "slider_track",
+      "value": "#423E37"
+    },
+    {
+      "name": "slider_block",
+      "value": "#EFE7D8"
+    },
+    {
+      "name": "canvas_background",
+      "value": "#1B1916"
+    },
+    {
+      "name": "canvas_border",
+      "value": "#454039"
+    },
+    {
+      "name": "canvas_ink",
+      "value": "#F2EDE4"
+    },
+    {
+      "name": "canvas_guide",
+      "value": "#A9A296"
+    },
+    {
+      "name": "grid_line",
+      "value": "#3A3630"
+    },
+    {
+      "name": "grid_base",
+      "value": "#555046"
+    },
+    {
+      "name": "art_accent",
+      "value": "#A6B1F0"
     }
   ]
 }
