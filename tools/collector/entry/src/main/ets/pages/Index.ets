@@ -7,13 +7,16 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { picker } from '@kit.CoreFileKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { AppLinks } from '../common/AppLinks';
 import { CanvasPainter, CanvasTheme } from '../common/CanvasPainter';
 import { ExportTask } from '../common/ExportTask';
 import { GlyphStore } from '../common/GlyphStore';
 import { Log } from '../common/Logger';
 import { pinyinOf } from '../common/Pinyin';
 import { PrivacyStore } from '../common/PrivacyStore';
+import { RatePromptStore } from '../common/RatePromptStore';
 import { StrokeMath } from '../common/StrokeMath';
+import { ThemeStore } from '../common/ThemeStore';
 import { buildCharGroups, CharGroup } from '../common/Charset';
 import { GlyphPoint, GlyphRecord, GlyphStroke } from '../model/GlyphModel';
 import { ArtDraft, ArtPack, ArtResource, artDuration, compileDraft, editResource,
@@ -25,6 +28,7 @@ import { FreeCanvasView } from '../views/FreeCanvasView';
 import { HomeView } from '../views/HomeView';
 import { LogsView } from '../views/LogsView';
 import { PrivacyConsentView } from '../views/PrivacyConsentView';
+import { RateDialog } from '../views/RateDialog';
 import { WriterView } from '../views/WriterView';
 
 @Entry
@@ -71,6 +75,7 @@ struct Index {
   @State consent: boolean = false;
   @State privacyChecked: boolean = false;
   @State privacyHint: string = '';
+  @State themeMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
   @StorageProp('colorMode') @Watch('onColorModeChange') colorMode: ConfigurationConstant.ColorMode =
     ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
 
@@ -92,10 +97,78 @@ struct Index {
   private lastMidY: number = 0;
   private saveTimer: number = -1;
   private readonly eraserRadiusVp: number = 14;
+  private rateDialog: CustomDialogController = new CustomDialogController({
+    builder: RateDialog({
+      onOpenReview: () => {
+        this.openReview();
+      },
+      onOpenRepo: () => {
+        this.openRepository();
+      },
+      onMuteChange: (mute: boolean) => {
+        this.setRatePromptMuted(mute);
+      }
+    }),
+    autoCancel: false,
+    alignment: DialogAlignment.Center,
+    width: 360,
+    cornerRadius: 28,
+    backgroundColor: $r('app.color.surface'),
+    backgroundBlurStyle: BlurStyle.NONE
+  });
 
   aboutToAppear(): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    this.themeMode = ThemeStore.getMode(context);
     this.syncCanvasColors();
     this.checkPrivacyConsent();
+  }
+
+  private cycleThemeMode(): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const next: ConfigurationConstant.ColorMode = ThemeStore.nextMode(this.themeMode);
+    ThemeStore.setMode(context, next);
+    ThemeStore.applyMode(context, next);
+    this.themeMode = next;
+  }
+
+  private showLinkFailure(): void {
+    this.getUIContext().getPromptAction().showToast({ message: '无法打开链接，请稍后重试' });
+  }
+
+  private openRepository(): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    AppLinks.openRepository(context).then((ok: boolean) => {
+      if (!ok) {
+        this.showLinkFailure();
+      }
+    }).catch(() => {
+      this.showLinkFailure();
+    });
+  }
+
+  private openReview(): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    AppLinks.openReview(context).then((ok: boolean) => {
+      if (!ok) {
+        this.showLinkFailure();
+      }
+    }).catch(() => {
+      this.showLinkFailure();
+    });
+  }
+
+  private setRatePromptMuted(mute: boolean): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    RatePromptStore.setSuppressed(context, mute);
+  }
+
+  private maybePromptRate(): void {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    if (RatePromptStore.isSuppressed(context)) {
+      return;
+    }
+    this.rateDialog.open();
   }
 
   private onColorModeChange(): void {
@@ -166,6 +239,9 @@ struct Index {
           },
           onShowPolicy: () => {
             this.showPrivacyPolicy();
+          },
+          onOpenRepo: () => {
+            this.openRepository();
           }
         })
       } else if (this.screen === 'home') {
@@ -175,6 +251,10 @@ struct Index {
           totalWritten: this.totalWritten,
           busy: this.busy,
           exportHint: this.exportHint,
+          themeLabel: '主题·' + ThemeStore.label(this.themeMode),
+          onCycleTheme: () => {
+            this.cycleThemeMode();
+          },
           onOpenArt: () => {
             this.openArt();
           },
@@ -435,6 +515,9 @@ struct Index {
     const msg: string | null = await ExportTask.exportLogs(cacheDir, this.getUIContext().getHostContext());
     if (msg !== null) {
       this.exportHint = msg;
+      if (msg.startsWith('日志已导出：')) {
+        this.maybePromptRate();
+      }
     }
   }
 
@@ -1066,6 +1149,7 @@ struct Index {
       if (uris.length) {
         writeArtFile(uris[0], bytes, false);
         this.exportHint = '已导出原始笔迹（私有）';
+        this.maybePromptRate();
       }
     } catch (err) {
       this.exportHint = (err as Error).message ?? '导出失败';
@@ -1183,8 +1267,12 @@ struct Index {
     this.busy = true;
     this.exportHint = '正在生成字体…';
     try {
-      this.exportHint = await ExportTask.exportFont(store, this.fontFamily, this.fontAuthor,
+      const hint: string = await ExportTask.exportFont(store, this.fontFamily, this.fontAuthor,
         this.fontLicense, this.fontWeight, this.fontDynamic, this.getUIContext().getHostContext());
+      this.exportHint = hint;
+      if (hint.startsWith('已导出 ')) {
+        this.maybePromptRate();
+      }
     } finally {
       this.busy = false;
     }
@@ -1199,7 +1287,11 @@ struct Index {
     this.busy = true;
     this.exportHint = '正在打包…';
     try {
-      this.exportHint = await ExportTask.exportAll(store, this.getUIContext().getHostContext());
+      const hint: string = await ExportTask.exportAll(store, this.getUIContext().getHostContext());
+      this.exportHint = hint;
+      if (hint.startsWith('已导出原始笔迹 ')) {
+        this.maybePromptRate();
+      }
     } finally {
       this.busy = false;
     }

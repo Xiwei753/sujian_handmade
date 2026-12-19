@@ -3,6 +3,7 @@
  */
 
 import { Log } from '../common/Logger';
+import { CalmButton } from './CalmButton';
 
 @Component
 export struct LogsView {
@@ -15,42 +16,38 @@ export struct LogsView {
   build() {
     Column() {
       Row() {
-        Button('返回', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.NORMAL,
-          controlSize: ControlSize.SMALL
-        })
-          .fontSize(14)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.surface'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .height(34)
-          .padding({ left: 14, right: 14 })
-          .onClick(() => {
+        CalmButton({
+          label: '返回',
+          compact: true,
+          usable: true,
+          buttonHeight: 34,
+          fontSize: 14,
+          paddingH: 14,
+          onTap: () => {
             this.onBack();
-          })
+          }
+        })
 
         Text('运行日志')
           .fontSize(20)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
-          .margin({ left: 14 })
+          .margin({ left: 10 })
 
         Blank()
 
-        Button('导出', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.EMPHASIZED,
-          controlSize: ControlSize.SMALL
-        })
-          .fontSize(13)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.accent'))
-          .height(34)
-          .padding({ left: 14, right: 14 })
-          .onClick(() => {
+        CalmButton({
+          label: '导出',
+          primary: true,
+          compact: true,
+          usable: true,
+          buttonHeight: 34,
+          fontSize: 13,
+          paddingH: 14,
+          onTap: () => {
             this.onExport();
-          })
+          }
+        })
       }
       .width('100%')
       .height(58)

@@ -2,6 +2,9 @@
  * 素笺手作 · 首次启动隐私政策同意页
  */
 
+import { AppLinks } from '../common/AppLinks';
+import { CalmWideButton } from './CalmButton';
+
 @Component
 export struct PrivacyConsentView {
   @Link privacyChecked: boolean;
@@ -11,6 +14,8 @@ export struct PrivacyConsentView {
   onExit: () => void = () => {
   };
   onShowPolicy: () => void = () => {
+  };
+  onOpenRepo: () => void = () => {
   };
 
   build() {
@@ -67,6 +72,14 @@ export struct PrivacyConsentView {
         .onClick(() => {
           this.onShowPolicy();
         })
+      Text('GitHub 开源仓库：' + AppLinks.repositoryLabel())
+        .fontSize(13)
+        .fontColor($r('app.color.link'))
+        .decoration({ type: TextDecorationType.Underline })
+        .margin({ top: 8 })
+        .onClick(() => {
+          this.onOpenRepo();
+        })
       if (this.privacyHint.length > 0) {
         Text(this.privacyHint)
           .fontSize(12)
@@ -96,37 +109,31 @@ export struct PrivacyConsentView {
       .justifyContent(FlexAlign.Start)
       .margin({ top: 16 })
 
-      Button('同意并继续', {
-        type: ButtonType.Capsule,
-        buttonStyle: ButtonStyleMode.EMPHASIZED
-      })
-        .fontSize(16)
-        .fontColor(this.privacyChecked
-          ? $r('app.color.text_on_accent')
-          : $r('app.color.text_on_accent_disabled'))
-        .backgroundColor(this.privacyChecked
-          ? $r('app.color.accent')
-          : $r('app.color.accent_disabled'))
-        .width('100%')
-        .height(46)
-        .margin({ top: 14 })
-        .onClick(() => {
+      CalmWideButton({
+        label: '同意并继续',
+        primary: true,
+        usable: this.privacyChecked,
+        buttonHeight: 46,
+        fontSize: 16,
+        paddingH: 18,
+        marginTop: 14,
+        onTap: () => {
           this.onAgree();
-        })
-      Button('不同意并退出', {
-        type: ButtonType.Capsule,
-        buttonStyle: ButtonStyleMode.NORMAL
+        }
       })
-        .fontSize(14)
-        .fontColor($r('app.color.text_secondary'))
-        .backgroundColor($r('app.color.surface'))
-        .border({ width: 1, color: $r('app.color.border') })
-        .width('100%')
-        .height(44)
-        .margin({ top: 10, bottom: 20 })
-        .onClick(() => {
+      CalmWideButton({
+        label: '不同意并退出',
+        primary: false,
+        usable: true,
+        buttonHeight: 44,
+        fontSize: 14,
+        paddingH: 18,
+        marginTop: 10,
+        marginBottom: 20,
+        onTap: () => {
           this.onExit();
-        })
+        }
+      })
     }
     .width('100%')
     .height('100%')

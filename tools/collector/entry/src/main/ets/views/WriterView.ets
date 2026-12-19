@@ -3,6 +3,7 @@
  * 照着字格逐字书写，支持参考/描改、橡皮、撤销/重做、清空与切换字。
  */
 
+import { CalmButton } from './CalmButton';
 import { ModePill } from './ModePill';
 import { PenRowView } from './PenRowView';
 
@@ -51,26 +52,23 @@ export struct WriterView {
   build() {
     Column() {
       Row() {
-        Button('返回', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.NORMAL,
-          controlSize: ControlSize.SMALL
-        })
-          .fontSize(14)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.surface'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .height(34)
-          .padding({ left: 14, right: 14 })
-          .onClick(() => {
+        CalmButton({
+          label: '返回',
+          compact: true,
+          usable: true,
+          buttonHeight: 34,
+          fontSize: 14,
+          paddingH: 14,
+          onTap: () => {
             this.onBack();
-          })
+          }
+        })
 
         Text(this.groupTitle)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-          .margin({ left: 14 })
+          .margin({ left: 10 })
 
         Text(this.posText)
           .fontSize(13)

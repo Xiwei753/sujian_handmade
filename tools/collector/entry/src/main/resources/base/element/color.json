@@ -119,6 +119,26 @@
     {
       "name": "art_accent",
       "value": "#3E4C8A"
+    },
+    {
+      "name": "button_primary_top",
+      "value": "#3F382F"
+    },
+    {
+      "name": "button_surface_top",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "button_surface_bottom",
+      "value": "#F5F0E7"
+    },
+    {
+      "name": "button_glow",
+      "value": "#302F2A24"
+    },
+    {
+      "name": "button_glow_soft",
+      "value": "#1F2F2A24"
     }
   ]
 }

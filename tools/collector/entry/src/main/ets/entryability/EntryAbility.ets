@@ -16,6 +16,7 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { ThemeStore } from '../common/ThemeStore';
 
 const DOMAIN = 0x0000;
 
@@ -24,17 +25,21 @@ export default class EntryAbility extends UIAbility {
     // 页面通过 AppStorage 拿到沙箱目录，用来读写字形与导出包
     AppStorage.setOrCreate<string>('filesDir', this.context.filesDir);
     AppStorage.setOrCreate<string>('cacheDir', this.context.cacheDir);
-    // 画布用代码取色，需要跟随系统深浅色模式重绘
-    AppStorage.setOrCreate<number>('colorMode', this.context.config.colorMode);
+    // 主题默认跟随系统，用户可在首页切换为浅色或深色
+    const themeMode: ConfigurationConstant.ColorMode = ThemeStore.getMode(this.context);
     try {
-      this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+      this.context.getApplicationContext().setColorMode(themeMode);
     } catch (err) {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
+    // 画布用代码取色，需要跟随主题变化重绘
+    AppStorage.setOrCreate<number>('colorMode',
+      themeMode === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET ? this.context.config.colorMode : themeMode);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {
+    // 跟随系统或手动切换主题都会走到这里，画布需要按实际模式重新取色重绘
     AppStorage.setOrCreate<number>('colorMode', newConfig.colorMode);
   }
 

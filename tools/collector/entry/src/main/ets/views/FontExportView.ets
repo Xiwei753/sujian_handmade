@@ -3,6 +3,7 @@
  * 填写字体信息、调整笔画粗细与动态笔迹开关，本机直接生成 TrueType 字体。
  */
 
+import { CalmButton } from './CalmButton';
 import { ModePill } from './ModePill';
 
 @Component
@@ -152,23 +153,18 @@ export struct FontExportView {
             .width('100%')
             .margin({ top: 8, bottom: 18 })
 
-          Button(this.busy ? '正在生成字体…' : '导出 .ttf', {
-            type: ButtonType.Capsule,
-            buttonStyle: ButtonStyleMode.EMPHASIZED
+          CalmButton({
+            label: this.busy ? '正在生成字体…' : '导出 .ttf',
+            primary: true,
+            compact: false,
+            usable: !this.busy,
+            buttonHeight: 48,
+            fontSize: 17,
+            paddingH: 32,
+            onTap: () => {
+              this.onExportFont();
+            }
           })
-            .fontSize(17)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.busy
-              ? $r('app.color.text_on_accent_disabled')
-              : $r('app.color.text_on_accent'))
-            .backgroundColor(this.busy ? $r('app.color.accent_disabled') : $r('app.color.accent'))
-            .height(48)
-            .padding({ left: 32, right: 32 })
-            .onClick(() => {
-              if (!this.busy) {
-                this.onExportFont();
-              }
-            })
 
           Text(this.exportHint)
             .fontSize(12)

@@ -4,6 +4,8 @@
  */
 
 import { CharGroup } from '../common/Charset';
+import { CalmButton } from './CalmButton';
+import { ModePill } from './ModePill';
 
 @Component
 struct GroupCard {
@@ -86,6 +88,7 @@ export struct HomeView {
   @Prop totalWritten: number = 0;
   @Prop busy: boolean = false;
   @Prop exportHint: string = '';
+  @Prop themeLabel: string = '跟随系统';
   onOpenArt: () => void = () => {
   };
   onOpenGroup: (index: number) => void = (index: number) => {
@@ -95,6 +98,8 @@ export struct HomeView {
   onOpenFontExport: () => void = () => {
   };
   onExportAll: () => void = () => {
+  };
+  onCycleTheme: () => void = () => {
   };
 
   build() {
@@ -110,9 +115,18 @@ export struct HomeView {
             .fontColor($r('app.color.text_tertiary'))
             .margin({ left: 12, bottom: 4 })
           Blank()
+          ModePill({
+            label: this.themeLabel,
+            active: false,
+            usable: true,
+            onTap: () => {
+              this.onCycleTheme();
+            }
+          })
           Text('已写 ' + this.totalWritten.toString() + ' 字')
             .fontSize(13)
             .fontColor($r('app.color.text_tertiary'))
+            .margin({ left: 4 })
         }
         .width('100%')
 
@@ -158,57 +172,42 @@ export struct HomeView {
       .align(Alignment.Top)
 
       Row() {
-        Button('日志', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.NORMAL,
-          controlSize: ControlSize.SMALL
-        })
-          .fontSize(13)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.surface'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .height(36)
-          .padding({ left: 14, right: 14 })
-          .margin({ right: 10 })
-          .onClick(() => {
+        CalmButton({
+          label: '日志',
+          compact: true,
+          usable: true,
+          buttonHeight: 36,
+          paddingH: 14,
+          marginRight: 10,
+          onTap: () => {
             this.onOpenLogs();
-          })
-
-        Button('导出字体（.ttf）', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.EMPHASIZED
+          }
         })
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.busy
-            ? $r('app.color.text_on_accent_disabled')
-            : $r('app.color.text_on_accent'))
-          .backgroundColor(this.busy ? $r('app.color.accent_disabled') : $r('app.color.accent'))
-          .height(40)
-          .padding({ left: 18, right: 18 })
-          .margin({ right: 10 })
-          .onClick(() => {
-            if (!this.busy) {
-              this.onOpenFontExport();
-            }
-          })
 
-        Button(this.busy ? '正在打包…' : '原始备份', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.NORMAL,
-          controlSize: ControlSize.SMALL
+        CalmButton({
+          label: '导出字体（.ttf）',
+          primary: true,
+          compact: false,
+          usable: !this.busy,
+          buttonHeight: 40,
+          fontSize: 15,
+          paddingH: 18,
+          marginRight: 10,
+          onTap: () => {
+            this.onOpenFontExport();
+          }
         })
-          .fontSize(13)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.surface'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .height(36)
-          .padding({ left: 14, right: 14 })
-          .onClick(() => {
-            if (!this.busy) {
-              this.onExportAll();
-            }
-          })
+
+        CalmButton({
+          label: this.busy ? '正在打包…' : '原始备份',
+          compact: true,
+          usable: !this.busy,
+          buttonHeight: 36,
+          paddingH: 14,
+          onTap: () => {
+            this.onExportAll();
+          }
+        })
 
         Text(this.exportHint)
           .fontSize(12)
