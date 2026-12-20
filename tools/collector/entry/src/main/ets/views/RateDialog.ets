@@ -140,5 +140,7 @@ export struct RateDialog {
     .width('100%')
     .padding({ left: 24, right: 24, top: 24, bottom: 20 })
     .alignItems(HorizontalAlign.Start)
+    .backgroundColor($r('app.color.surface'))
+    .borderRadius(28)
   }
 }
