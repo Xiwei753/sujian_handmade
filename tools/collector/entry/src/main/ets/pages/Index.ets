@@ -11,6 +11,7 @@ import { AppLinks } from '../common/AppLinks';
 import { CanvasPainter, CanvasTheme } from '../common/CanvasPainter';
 import { ExportTask } from '../common/ExportTask';
 import { GlyphStore } from '../common/GlyphStore';
+import { ImmersiveUi } from '../common/ImmersiveUi';
 import { Log } from '../common/Logger';
 import { pinyinOf } from '../common/Pinyin';
 import { PrivacyStore } from '../common/PrivacyStore';
@@ -76,8 +77,13 @@ struct Index {
   @State privacyChecked: boolean = false;
   @State privacyHint: string = '';
   @State themeMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+  @State materialReady: boolean = false;
   @StorageProp('colorMode') @Watch('onColorModeChange') colorMode: ConfigurationConstant.ColorMode =
     ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+  @StorageProp('avoidTop') avoidTopPx: number = 0;
+  @StorageProp('avoidBottom') avoidBottomPx: number = 0;
+  @StorageProp('avoidLeft') avoidLeftPx: number = 0;
+  @StorageProp('avoidRight') avoidRightPx: number = 0;
 
   private artDraft: ArtDraft = new ArtDraft();
   private artRecognition: Recognition | null = null;
@@ -97,28 +103,12 @@ struct Index {
   private lastMidY: number = 0;
   private saveTimer: number = -1;
   private readonly eraserRadiusVp: number = 14;
-  private rateDialog: CustomDialogController = new CustomDialogController({
-    builder: RateDialog({
-      onOpenReview: () => {
-        this.openReview();
-      },
-      onOpenRepo: () => {
-        this.openRepository();
-      },
-      onMuteChange: (mute: boolean) => {
-        this.setRatePromptMuted(mute);
-      }
-    }),
-    autoCancel: false,
-    alignment: DialogAlignment.Center,
-    width: 360,
-    cornerRadius: 28,
-    backgroundColor: $r('app.color.surface'),
-    backgroundBlurStyle: BlurStyle.NONE
-  });
+  private rateDialog: CustomDialogController | null = null;
 
   aboutToAppear(): void {
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    this.materialReady = ImmersiveUi.supported();
+    Log.i('ui', 'material=' + this.materialReady.toString());
     this.themeMode = ThemeStore.getMode(context);
     this.syncCanvasColors();
     this.checkPrivacyConsent();
@@ -163,12 +153,122 @@ struct Index {
     RatePromptStore.setSuppressed(context, mute);
   }
 
+  private ensureRateDialog(): void {
+    if (this.rateDialog !== null) {
+      return;
+    }
+    if (this.materialReady) {
+      this.rateDialog = new CustomDialogController({
+        builder: RateDialog({
+          onOpenReview: () => {
+            this.openReview();
+          },
+          onOpenRepo: () => {
+            this.openRepository();
+          },
+          onMuteChange: (mute: boolean) => {
+            this.setRatePromptMuted(mute);
+          }
+        }),
+        autoCancel: false,
+        alignment: DialogAlignment.Center,
+        width: 360,
+        cornerRadius: 28,
+        systemMaterial: ImmersiveUi.dialogMaterial()
+      });
+    } else {
+      this.rateDialog = new CustomDialogController({
+        builder: RateDialog({
+          onOpenReview: () => {
+            this.openReview();
+          },
+          onOpenRepo: () => {
+            this.openRepository();
+          },
+          onMuteChange: (mute: boolean) => {
+            this.setRatePromptMuted(mute);
+          }
+        }),
+        autoCancel: false,
+        alignment: DialogAlignment.Center,
+        width: 360,
+        cornerRadius: 28,
+        backgroundColor: $r('app.color.surface'),
+        backgroundBlurStyle: BlurStyle.NONE
+      });
+    }
+  }
+
   private maybePromptRate(): void {
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     if (RatePromptStore.isSuppressed(context)) {
       return;
     }
-    this.rateDialog.open();
+    this.ensureRateDialog();
+    if (this.rateDialog !== null) {
+      this.rateDialog.open();
+    }
+  }
+
+  private safeTopVp(): number {
+    return px2vp(this.avoidTopPx);
+  }
+
+  private safeBottomVp(): number {
+    return px2vp(this.avoidBottomPx);
+  }
+
+  private safeLeftVp(): number {
+    return px2vp(this.avoidLeftPx);
+  }
+
+  private safeRightVp(): number {
+    return px2vp(this.avoidRightPx);
+  }
+
+  private currentTabIndex(): number {
+    if (this.screen === 'font') {
+      return 1;
+    }
+    if (this.screen === 'logs') {
+      return 2;
+    }
+    return 0;
+  }
+
+  private onTabChange(index: number): void {
+    if (index === 1) {
+      this.screen = 'font';
+    } else if (index === 2) {
+      this.screen = 'logs';
+    } else {
+      this.screen = 'home';
+    }
+  }
+
+  private tabBarBottomMargin(): number {
+    return this.safeBottomVp() + 8;
+  }
+
+  private tabContentBottomInset(): number {
+    if (this.materialReady) {
+      return this.safeBottomVp() + 8 + 58 + 6;
+    }
+    return this.safeBottomVp() + 10;
+  }
+
+  private fullBottomInset(): number {
+    return this.safeBottomVp() + 6;
+  }
+
+  private updateViewArea(w: Length, h: Length): void {
+    if (typeof w === 'number') {
+      this.viewWidth = w;
+    }
+    if (typeof h === 'number') {
+      this.viewHeight = h;
+    }
+    this.updateGridSize();
   }
 
   private onColorModeChange(): void {
@@ -225,246 +325,404 @@ struct Index {
     this.refreshCounts();
   }
 
-  build() {
+
+  @Builder
+  private HomeTab() {
+    HomeView({
+      groups: this.groups,
+      counts: this.counts,
+      totalWritten: this.totalWritten,
+      busy: this.busy,
+      exportHint: this.exportHint,
+      themeLabel: '主题·' + ThemeStore.label(this.themeMode),
+      bottomInset: this.tabContentBottomInset(),
+      onCycleTheme: () => {
+        this.cycleThemeMode();
+      },
+      onOpenArt: () => {
+        this.openArt();
+      },
+      onOpenGroup: (index: number) => {
+        this.openGroup(index);
+      },
+      onOpenLogs: () => {
+        Log.i('ui', 'open logs');
+        this.screen = 'logs';
+      },
+      onOpenFontExport: () => {
+        this.openFontExport();
+      },
+      onExportAll: () => {
+        this.exportAll();
+      }
+    })
+  }
+
+  @Builder
+  private FontTab() {
+    FontExportView({
+      busy: this.busy,
+      fontCount: this.fontCount,
+      fontFamily: $fontFamily,
+      fontAuthor: $fontAuthor,
+      fontLicense: $fontLicense,
+      fontWeight: $fontWeight,
+      fontDynamic: $fontDynamic,
+      exportHint: this.exportHint,
+      bottomInset: this.tabContentBottomInset(),
+      onBack: () => {
+        this.screen = 'home';
+      },
+      onExportFont: () => {
+        if (!this.busy) {
+          this.exportFont();
+        }
+      }
+    })
+  }
+
+  @Builder
+  private LogsTab() {
+    LogsView({
+      exportHint: this.exportHint,
+      bottomInset: this.tabContentBottomInset(),
+      onBack: () => {
+        this.screen = 'home';
+      },
+      onExport: () => {
+        this.exportLogs();
+      }
+    })
+  }
+
+  @Builder
+  private TabBarItem(label: string, index: number) {
     Column() {
-      if (!this.consent) {
-        PrivacyConsentView({
-          privacyChecked: $privacyChecked,
-          privacyHint: this.privacyHint,
-          onAgree: () => {
-            this.agreePrivacy();
-          },
-          onExit: () => {
-            this.exitApp();
-          },
-          onShowPolicy: () => {
-            this.showPrivacyPolicy();
-          },
-          onOpenRepo: () => {
-            this.openRepository();
-          }
-        })
-      } else if (this.screen === 'home') {
-        HomeView({
-          groups: this.groups,
-          counts: this.counts,
-          totalWritten: this.totalWritten,
-          busy: this.busy,
-          exportHint: this.exportHint,
-          themeLabel: '主题·' + ThemeStore.label(this.themeMode),
-          onCycleTheme: () => {
-            this.cycleThemeMode();
-          },
-          onOpenArt: () => {
-            this.openArt();
-          },
-          onOpenGroup: (index: number) => {
-            this.openGroup(index);
-          },
-          onOpenLogs: () => {
-            Log.i('ui', 'open logs');
-            this.screen = 'logs';
-          },
-          onOpenFontExport: () => {
-            this.openFontExport();
-          },
-          onExportAll: () => {
-            this.exportAll();
-          }
-        })
+      Text(label)
+        .fontSize(15)
+        .fontWeight(this.currentTabIndex() === index ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(this.currentTabIndex() === index
+          ? $r('app.color.link')
+          : $r('app.color.text_secondary'))
+      Row()
+        .width(this.currentTabIndex() === index ? 20 : 6)
+        .height(3)
+        .borderRadius(2)
+        .backgroundColor(this.currentTabIndex() === index
+          ? $r('app.color.accent')
+          : $r('app.color.progress_track'))
+        .margin({ top: 5 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  private ImmersiveTabs() {
+    Tabs({ barPosition: BarPosition.End, index: this.currentTabIndex() }) {
+      TabContent() {
+        this.HomeTab()
+      }.tabBar(this.TabBarItem('字帖', 0))
+
+      TabContent() {
+        this.FontTab()
+      }.tabBar(this.TabBarItem('字体', 1))
+
+      TabContent() {
+        this.LogsTab()
+      }.tabBar(this.TabBarItem('日志', 2))
+    }
+    .width('100%')
+    .height('100%')
+    .barMode(BarMode.Fixed)
+    .barHeight(58)
+    .barOverlap(true)
+    .barFloatingStyle({
+      barSideMargin: 24,
+      barBottomMargin: this.tabBarBottomMargin(),
+      systemMaterial: ImmersiveUi.tabBarMaterial()
+    })
+    .scrollable(false)
+    .animationDuration(180)
+    .backgroundColor(Color.Transparent)
+    .onChange((index: number) => {
+      this.onTabChange(index);
+    })
+  }
+
+  @Builder
+  private LegacyPages() {
+    Column() {
+      if (this.screen === 'font') {
+        this.FontTab()
       } else if (this.screen === 'logs') {
-        LogsView({
-          exportHint: this.exportHint,
-          onBack: () => {
-            this.screen = 'home';
-          },
-          onExport: () => {
-            this.exportLogs();
+        this.LogsTab()
+      } else {
+        this.HomeTab()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  private FreeCanvasScreen() {
+    FreeCanvasView({
+      busy: this.busy,
+      hasInk: this.hasInk,
+      eraserOn: this.eraserOn,
+      canUndo: this.canUndo,
+      canRedo: this.canRedo,
+      artName: $artName,
+      artId: $artId,
+      artKind: $artKind,
+      artAnimated: this.artAnimated,
+      artRatioText: $artRatioText,
+      artImportCount: this.artImportCount,
+      artImportIndex: this.artImportIndex,
+      artPreviewing: this.artPreviewing,
+      exportHint: this.exportHint,
+      artFitLabel: this.artFitLabel,
+      artSelectedFit: this.artSelectedFit,
+      showFitControl: this.artFitLabel.length > 0 && (this.artRecognition !== null || this.artSelectedFit),
+      penPercent: this.penPercent,
+      gridSize: this.gridSize,
+      artRatio: this.artRatio,
+      bottomInset: this.fullBottomInset(),
+      ctx: this.ctx,
+      onBack: () => {
+        this.leaveWriter();
+      },
+      onImport: () => {
+        this.importArt();
+      },
+      onExportArt: () => {
+        this.exportArt();
+      },
+      onScheduleSave: () => {
+        this.scheduleSave();
+      },
+      onSubmitRatio: () => {
+        this.setArtRatio(Number(this.artRatioText));
+      },
+      onToggleAnimated: () => {
+        this.artAnimated = !this.artAnimated;
+        this.stopArtPreview(true);
+        this.scheduleSave();
+      },
+      onCycleImport: () => {
+        this.chooseArtResource((this.artImportIndex + 1) % this.artImportCount);
+      },
+      onPenChange: (value: number) => {
+        this.updatePenPercent(value);
+      },
+      onEraserToggle: () => {
+        this.eraserOn = !this.eraserOn;
+      },
+      onUndo: () => {
+        this.undo();
+      },
+      onRedo: () => {
+        this.redo();
+      },
+      onClear: () => {
+        this.clearGlyph();
+      },
+      onRecognize: () => {
+        this.recognizeArt();
+      },
+      onToggleFit: () => {
+        this.toggleArtFit();
+      },
+      onPreviewToggle: () => {
+        if (this.artPreviewing) {
+          this.stopArtPreview(true);
+        } else {
+          this.previewArt();
+        }
+      },
+      onCanvasReady: () => {
+        this.canvasReady = true;
+        this.redraw();
+      },
+      onCanvasAreaChange: () => {
+        if (this.canvasReady) {
+          this.redraw();
+        }
+      },
+      onCanvasTouch: (event: TouchEvent) => {
+        if (!this.busy) {
+          this.handleTouch(event);
+        }
+      }
+    })
+  }
+
+  @Builder
+  private WriterScreen() {
+    WriterView({
+      groupTitle: this.groupTitle(),
+      posText: (this.charIndex + 1).toString() + ' / ' + this.groupChars().length.toString(),
+      hasInk: this.hasInk,
+      traceMode: this.traceMode,
+      penPercent: this.penPercent,
+      gridSize: this.gridSize,
+      currentChar: this.currentChar(),
+      pinyinLabel: this.pinyinLabel(),
+      sceneLabel: this.sceneLabel(),
+      eraserOn: this.eraserOn,
+      canUndo: this.canUndo,
+      canRedo: this.canRedo,
+      canPrev: this.charIndex > 0,
+      canNext: this.charIndex < this.groupChars().length - 1,
+      bottomInset: this.fullBottomInset(),
+      ctx: this.ctx,
+      onBack: () => {
+        this.leaveWriter();
+      },
+      onTraceMode: (trace: boolean) => {
+        this.setTraceMode(trace);
+      },
+      onPrev: () => {
+        this.prevChar();
+      },
+      onToggleEraser: () => {
+        this.eraserOn = !this.eraserOn;
+      },
+      onUndo: () => {
+        this.undo();
+      },
+      onRedo: () => {
+        this.redo();
+      },
+      onClear: () => {
+        this.clearGlyph();
+      },
+      onNext: () => {
+        this.nextChar();
+      },
+      onPenChange: (value: number) => {
+        this.updatePenPercent(value);
+      },
+      onCanvasReady: () => {
+        this.canvasReady = true;
+        Log.i('canvas', 'ctxW=' + this.ctx.width.toString() + ' ctxH=' + this.ctx.height.toString()
+          + ' vp2px=' + vp2px(this.gridSize).toString() + ' grid=' + this.gridSize.toString());
+        this.redraw();
+      },
+      onCanvasAreaChange: () => {
+        if (this.canvasReady) {
+          this.redraw();
+        }
+      },
+      onCanvasTouch: (event: TouchEvent) => {
+        this.handleTouch(event);
+      }
+    })
+  }
+
+  @Builder
+  private BackgroundLayer() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .linearGradient({
+          angle: 172,
+          colors: [
+            [$r('app.color.page_gradient_top'), 0],
+            [$r('app.color.page_background'), 0.42],
+            [$r('app.color.page_background'), 1]
+          ]
+        })
+      Circle({ width: 360, height: 360 })
+        .fill($r('app.color.background_orb'))
+        .align(Alignment.TopEnd)
+        .offset({ x: 120, y: -140 })
+      Circle({ width: 420, height: 420 })
+        .fill($r('app.color.background_orb_soft'))
+        .align(Alignment.BottomStart)
+        .offset({ x: -150, y: 160 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  build() {
+    Stack() {
+      this.BackgroundLayer()
+
+      if (!this.consent) {
+        Column() {
+          PrivacyConsentView({
+            privacyChecked: $privacyChecked,
+            privacyHint: this.privacyHint,
+            onAgree: () => {
+              this.agreePrivacy();
+            },
+            onExit: () => {
+              this.exitApp();
+            },
+            onShowPolicy: () => {
+              this.showPrivacyPolicy();
+            },
+            onOpenRepo: () => {
+              this.openRepository();
+            }
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .padding({
+          top: this.safeTopVp(),
+          bottom: this.safeBottomVp(),
+          left: this.safeLeftVp(),
+          right: this.safeRightVp()
+        })
+        .onAreaChange((oldArea: Area, newArea: Area) => {
+          this.updateViewArea(newArea.width, newArea.height);
+        })
+      } else if (this.screen === 'home' || this.screen === 'font' || this.screen === 'logs') {
+        Column() {
+          if (this.materialReady) {
+            this.ImmersiveTabs()
+          } else {
+            this.LegacyPages()
           }
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTopVp(), left: this.safeLeftVp(), right: this.safeRightVp() })
+        .onAreaChange((oldArea: Area, newArea: Area) => {
+          this.updateViewArea(newArea.width, newArea.height);
         })
       } else if (this.screen === 'free') {
-        FreeCanvasView({
-          busy: this.busy,
-          hasInk: this.hasInk,
-          eraserOn: this.eraserOn,
-          canUndo: this.canUndo,
-          canRedo: this.canRedo,
-          artName: $artName,
-          artId: $artId,
-          artKind: $artKind,
-          artAnimated: this.artAnimated,
-          artRatioText: $artRatioText,
-          artImportCount: this.artImportCount,
-          artImportIndex: this.artImportIndex,
-          artPreviewing: this.artPreviewing,
-          exportHint: this.exportHint,
-          artFitLabel: this.artFitLabel,
-          artSelectedFit: this.artSelectedFit,
-          showFitControl: this.artFitLabel.length > 0 && (this.artRecognition !== null || this.artSelectedFit),
-          penPercent: this.penPercent,
-          gridSize: this.gridSize,
-          artRatio: this.artRatio,
-          ctx: this.ctx,
-          onBack: () => {
-            this.leaveWriter();
-          },
-          onImport: () => {
-            this.importArt();
-          },
-          onExportArt: () => {
-            this.exportArt();
-          },
-          onScheduleSave: () => {
-            this.scheduleSave();
-          },
-          onSubmitRatio: () => {
-            this.setArtRatio(Number(this.artRatioText));
-          },
-          onToggleAnimated: () => {
-            this.artAnimated = !this.artAnimated;
-            this.stopArtPreview(true);
-            this.scheduleSave();
-          },
-          onCycleImport: () => {
-            this.chooseArtResource((this.artImportIndex + 1) % this.artImportCount);
-          },
-          onPenChange: (value: number) => {
-            this.updatePenPercent(value);
-          },
-          onEraserToggle: () => {
-            this.eraserOn = !this.eraserOn;
-          },
-          onUndo: () => {
-            this.undo();
-          },
-          onRedo: () => {
-            this.redo();
-          },
-          onClear: () => {
-            this.clearGlyph();
-          },
-          onRecognize: () => {
-            this.recognizeArt();
-          },
-          onToggleFit: () => {
-            this.toggleArtFit();
-          },
-          onPreviewToggle: () => {
-            if (this.artPreviewing) {
-              this.stopArtPreview(true);
-            } else {
-              this.previewArt();
-            }
-          },
-          onCanvasReady: () => {
-            this.canvasReady = true;
-            this.redraw();
-          },
-          onCanvasAreaChange: () => {
-            if (this.canvasReady) {
-              this.redraw();
-            }
-          },
-          onCanvasTouch: (event: TouchEvent) => {
-            if (!this.busy) {
-              this.handleTouch(event);
-            }
-          }
-        })
-      } else if (this.screen === 'font') {
-        FontExportView({
-          busy: this.busy,
-          fontCount: this.fontCount,
-          fontFamily: $fontFamily,
-          fontAuthor: $fontAuthor,
-          fontLicense: $fontLicense,
-          fontWeight: $fontWeight,
-          fontDynamic: $fontDynamic,
-          exportHint: this.exportHint,
-          onBack: () => {
-            this.screen = 'home';
-          },
-          onExportFont: () => {
-            if (!this.busy) {
-              this.exportFont();
-            }
-          }
+        Column() {
+          this.FreeCanvasScreen()
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTopVp(), left: this.safeLeftVp(), right: this.safeRightVp() })
+        .onAreaChange((oldArea: Area, newArea: Area) => {
+          this.updateViewArea(newArea.width, newArea.height);
         })
       } else {
-        WriterView({
-          groupTitle: this.groupTitle(),
-          posText: (this.charIndex + 1).toString() + ' / ' + this.groupChars().length.toString(),
-          hasInk: this.hasInk,
-          traceMode: this.traceMode,
-          penPercent: this.penPercent,
-          gridSize: this.gridSize,
-          currentChar: this.currentChar(),
-          pinyinLabel: this.pinyinLabel(),
-          sceneLabel: this.sceneLabel(),
-          eraserOn: this.eraserOn,
-          canUndo: this.canUndo,
-          canRedo: this.canRedo,
-          canPrev: this.charIndex > 0,
-          canNext: this.charIndex < this.groupChars().length - 1,
-          ctx: this.ctx,
-          onBack: () => {
-            this.leaveWriter();
-          },
-          onTraceMode: (trace: boolean) => {
-            this.setTraceMode(trace);
-          },
-          onPrev: () => {
-            this.prevChar();
-          },
-          onToggleEraser: () => {
-            this.eraserOn = !this.eraserOn;
-          },
-          onUndo: () => {
-            this.undo();
-          },
-          onRedo: () => {
-            this.redo();
-          },
-          onClear: () => {
-            this.clearGlyph();
-          },
-          onNext: () => {
-            this.nextChar();
-          },
-          onPenChange: (value: number) => {
-            this.updatePenPercent(value);
-          },
-          onCanvasReady: () => {
-            this.canvasReady = true;
-            Log.i('canvas', 'ctxW=' + this.ctx.width.toString() + ' ctxH=' + this.ctx.height.toString()
-              + ' vp2px=' + vp2px(this.gridSize).toString() + ' grid=' + this.gridSize.toString());
-            this.redraw();
-          },
-          onCanvasAreaChange: () => {
-            if (this.canvasReady) {
-              this.redraw();
-            }
-          },
-          onCanvasTouch: (event: TouchEvent) => {
-            this.handleTouch(event);
-          }
+        Column() {
+          this.WriterScreen()
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTopVp(), left: this.safeLeftVp(), right: this.safeRightVp() })
+        .onAreaChange((oldArea: Area, newArea: Area) => {
+          this.updateViewArea(newArea.width, newArea.height);
         })
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.page_background'))
-    .onAreaChange((oldArea: Area, newArea: Area) => {
-      const w: Length = newArea.width;
-      const h: Length = newArea.height;
-      if (typeof w === 'number') {
-        this.viewWidth = w;
-      }
-      if (typeof h === 'number') {
-        this.viewHeight = h;
-      }
-      this.updateGridSize();
-    })
   }
 
   onBackPress(): boolean {
@@ -670,7 +928,8 @@ struct Index {
   private updateGridSize(): void {
     const byWidth: number = this.viewWidth - 80;
     const free: boolean = this.screen === 'free';
-    const byHeight: number = (this.viewHeight - (free ? 330 : 350)) / (free ? this.artRatio : 1);
+    const bottomReserve: number = (free || this.screen === 'writer') ? this.safeBottomVp() : 0;
+    const byHeight: number = (this.viewHeight - bottomReserve - (free ? 330 : 350)) / (free ? this.artRatio : 1);
     let size: number = Math.min(byWidth, byHeight);
     size = Math.min(size, 560);
     this.gridSize = Math.max(free ? 32 : 180, Math.round(size));

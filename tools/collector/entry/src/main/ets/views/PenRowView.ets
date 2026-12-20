@@ -14,10 +14,11 @@ export struct PenRowView {
     Row() {
       Text('笔粗')
         .fontSize(12)
+        .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_secondary'))
       Slider({ value: this.penPercent, min: 3, max: 14, step: 1 })
         .width(150)
-        .margin({ left: 10, right: 12 })
+        .margin({ left: 8, right: 12 })
         .selectedColor($r('app.color.accent'))
         .trackColor($r('app.color.slider_track'))
         .blockColor($r('app.color.slider_block'))
@@ -39,8 +40,10 @@ export struct PenRowView {
         .margin({ left: 8 })
     }
     .width('100%')
-    .height(42)
+    .height(46)
     .padding({ left: 18, right: 18 })
     .alignItems(VerticalAlign.Center)
+    .backgroundColor($r('app.color.surface'))
+    .border({ width: { top: 1, bottom: 1 }, color: $r('app.color.border') })
   }
 }

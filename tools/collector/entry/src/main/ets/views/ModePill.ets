@@ -1,6 +1,6 @@
 /*
  * 素笺手作 · 胶囊模式按钮
- * 统一使用系统 Button 控件与深浅色颜色资源，带沉静光感与按压反馈。
+ * 蓝白胶囊：未选中为白底品牌蓝文字，选中为品牌蓝渐变白字，带柔和蓝色投影与按压反馈。
  */
 
 @Component
@@ -23,28 +23,30 @@ export struct ModePill {
       .fontSize(13)
       .fontWeight(FontWeight.Medium)
       .fontColor(this.usable
-        ? (this.active ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+        ? (this.active ? $r('app.color.text_on_accent') : $r('app.color.link'))
         : $r('app.color.text_disabled'))
-      .backgroundColor(this.active && this.usable ? $r('app.color.accent') : $r('app.color.surface'))
+      .backgroundColor(this.usable && this.active
+        ? $r('app.color.accent')
+        : $r('app.color.surface'))
       .linearGradient({
         angle: 180,
         colors: [
-          [this.active && this.usable
+          [this.usable && this.active
             ? $r('app.color.button_primary_top')
             : $r('app.color.button_surface_top'), 0],
-          [this.active && this.usable
+          [this.usable && this.active
             ? $r('app.color.accent')
             : $r('app.color.button_surface_bottom'), 1]
         ]
       })
       .border({
         width: this.focused ? 2 : 1,
-        color: this.active && this.usable
+        color: this.usable && this.active
           ? $r('app.color.accent')
           : (this.focused ? $r('app.color.accent') : $r('app.color.border'))
       })
       .shadow({
-        radius: this.usable ? (this.pressed ? 4 : (this.active ? 10 : 6)) : 0,
+        radius: this.usable ? (this.pressed ? 3 : (this.active ? 10 : 6)) : 0,
         color: this.usable
           ? (this.pressed ? $r('app.color.button_glow_soft') : $r('app.color.button_glow'))
           : $r('app.color.button_glow_soft'),

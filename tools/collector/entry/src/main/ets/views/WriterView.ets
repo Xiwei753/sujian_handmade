@@ -23,6 +23,7 @@ export struct WriterView {
   @Prop canRedo: boolean = false;
   @Prop canPrev: boolean = false;
   @Prop canNext: boolean = false;
+  @Prop bottomInset: number = 8;
   ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   onBack: () => void = () => {
   };
@@ -58,34 +59,38 @@ export struct WriterView {
           usable: true,
           buttonHeight: 34,
           fontSize: 14,
-          paddingH: 14,
+          paddingH: 15,
           onTap: () => {
             this.onBack();
           }
         })
 
-        Text(this.groupTitle)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .margin({ left: 10 })
+        Column() {
+          Row() {
+            Text(this.groupTitle)
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_primary'))
+            if (this.hasInk) {
+              Text('已写')
+                .fontSize(11)
+                .fontColor($r('app.color.text_on_success'))
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .borderRadius(10)
+                .backgroundColor($r('app.color.success'))
+                .margin({ left: 8 })
+            }
+          }
+          .alignItems(VerticalAlign.Center)
 
-        Text(this.posText)
-          .fontSize(13)
-          .fontColor($r('app.color.text_tertiary'))
-          .margin({ left: 8 })
-
-        if (this.hasInk) {
-          Text('已写')
-            .fontSize(11)
-            .fontColor($r('app.color.text_on_success'))
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(10)
-            .backgroundColor($r('app.color.success'))
-            .margin({ left: 10 })
+          Text(this.posText)
+            .fontSize(12)
+            .fontColor($r('app.color.text_tertiary'))
+            .margin({ top: 2 })
         }
-
-        Blank()
+        .alignItems(HorizontalAlign.Start)
+        .margin({ left: 10 })
+        .layoutWeight(1)
 
         ModePill({
           label: '参考',
@@ -105,8 +110,7 @@ export struct WriterView {
         })
       }
       .width('100%')
-      .height(58)
-      .padding({ left: 18, right: 18 })
+      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
       .alignItems(VerticalAlign.Center)
 
       PenRowView({
@@ -121,15 +125,16 @@ export struct WriterView {
         if (!this.traceMode) {
           Text(this.currentChar)
             .fontSize(64)
+            .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
           Text(this.pinyinLabel)
             .fontSize(18)
-            .fontColor($r('app.color.text_tertiary'))
-            .margin({ top: 4, bottom: 12 })
+            .fontColor($r('app.color.link'))
+            .margin({ top: 2, bottom: 12 })
         } else {
           Text(this.sceneLabel)
             .fontSize(15)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.link'))
             .margin({ bottom: 8 })
         }
         Stack() {
@@ -156,8 +161,14 @@ export struct WriterView {
         .width(this.gridSize)
         .height(this.gridSize)
         .backgroundColor($r('app.color.canvas_background'))
-        .borderRadius(10)
+        .borderRadius(16)
         .border({ width: 1, color: $r('app.color.canvas_border') })
+        .shadow({
+          radius: 16,
+          color: $r('app.color.card_shadow'),
+          offsetX: 0,
+          offsetY: 6
+        })
         .clip(true)
       }
       .width('100%')
@@ -216,7 +227,7 @@ export struct WriterView {
         })
       }
       .width('100%')
-      .padding({ left: 8, right: 8, top: 6, bottom: 14 })
+      .padding({ left: 12, right: 12, top: 8, bottom: 14 + this.bottomInset })
     }
     .width('100%')
     .height('100%')

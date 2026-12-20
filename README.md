@@ -60,7 +60,7 @@ tools/
 - 导出字体：系统文件保存框 → `.ttf`（本机纯 ArkTS 生成，不依赖电脑端或第三方字体库；可选动态 SJHW 表、字重、字体名、作者和授权说明）
 - 导出原始笔迹（私有备份）：系统文件保存框 → zip（原始字形 JSON + meta.json）
 - 运行日志：`filesDir/logs/sujian.log`（超过 512KB 轮转），记录启动、每次落笔的笔型/压感、字形读写、导出结果；首页「日志」可查看和导出
-- 包名 `com.xiwei.sujianhandmade`，SDK `5.0.0(12)`
+- 包名 `com.xiwei.sujianhandmade`，compatible SDK `5.0.0(12)`，target SDK `26.0.0(26)`（API 26 开启系统沉浸光感，低版本自动回退为普通布局）
 - 自由手绘：填写语义 ID，按需调整高宽比、类型和动态开关；可自由绘制、试用线段/圆或椭圆/矩形/箭头/闭合轮廓的识别候选，然后预览或保存 SJART。原笔迹只留在本机草稿与私有导出中，发布包由编译器另出；已有草稿在导入新包前保留一份备份。
 - 签名材料（p12 / 证书 / profile / 口令）不入库，放本地 `signing/`
 
@@ -72,6 +72,15 @@ hvigorw assembleHap --mode module -p product=default -p module=entry@default -p 
 ```
 
 产物：`tools/collector/entry/build/default/outputs/default/entry-default-signed.hap`
+
+正式版（`store` 产品、release 签名）：
+
+```bash
+cd tools/collector
+hvigorw assembleApp --mode project -p product=store -p buildMode=release --no-daemon
+```
+
+产物：`tools/collector/build/outputs/store/collector-store-signed.app`（单 HAP 为 `tools/collector/entry/build/store/outputs/default/entry-default-signed.hap`）
 
 ## tools/compiler
 

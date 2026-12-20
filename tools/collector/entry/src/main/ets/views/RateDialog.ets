@@ -39,36 +39,67 @@ export struct RateDialog {
 
   build() {
     Column() {
-      Text('喜欢素笺手作吗？')
-        .fontSize(20)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
+      Row() {
+        Stack({ alignContent: Alignment.Center }) {
+          Text('笺')
+            .fontSize(19)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_on_hero'))
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(13)
+        .linearGradient({
+          angle: 135,
+          colors: [
+            [$r('app.color.hero_gradient_start'), 0],
+            [$r('app.color.hero_gradient_end'), 1]
+          ]
+        })
+
+        Text('喜欢素笺手作吗？')
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+          .margin({ left: 10 })
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
 
       Text('每次导出后都会轻声问一句。如果这个小工具帮到了你，欢迎去应用市场好评，或到 GitHub 点亮一颗 Star。')
         .fontSize(14)
         .fontColor($r('app.color.text_secondary'))
         .lineHeight(22)
-        .margin({ top: 10 })
+        .margin({ top: 12 })
         .width('100%')
 
-      Column() {
-        Text('GitHub 开源仓库')
-          .fontSize(12)
-          .fontColor($r('app.color.text_tertiary'))
-          .width('100%')
-        Text(AppLinks.repositoryLabel())
-          .fontSize(13)
-          .fontColor($r('app.color.text_primary'))
-          .margin({ top: 4 })
-          .width('100%')
+      Row() {
+        Column() {
+          Text('GitHub 开源仓库')
+            .fontSize(12)
+            .fontColor($r('app.color.link'))
+            .width('100%')
+          Text(AppLinks.repositoryLabel())
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+            .margin({ top: 4 })
+            .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        Text('›')
+          .fontSize(22)
+          .fontColor($r('app.color.link'))
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding(12)
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
       .margin({ top: 14 })
       .backgroundColor($r('app.color.surface_selected'))
-      .borderRadius(12)
+      .borderRadius(14)
+      .alignItems(VerticalAlign.Center)
       .onClick(() => {
         this.openRepo();
       })
@@ -140,7 +171,5 @@ export struct RateDialog {
     .width('100%')
     .padding({ left: 24, right: 24, top: 24, bottom: 20 })
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor($r('app.color.surface'))
-    .borderRadius(28)
   }
 }

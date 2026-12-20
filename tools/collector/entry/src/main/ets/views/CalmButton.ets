@@ -1,6 +1,6 @@
 /*
- * 素笺手作 · 沉静光感按钮
- * 胶囊按钮带轻微顶部受光渐变、柔和外发光与按压缩放；颜色全部来自深浅色资源。
+ * 素笺手作 · 品牌蓝光感按钮
+ * 胶囊按钮带顶部受光渐变、柔和蓝色外发光与按压缩放；颜色全部来自深浅色资源。
  */
 
 @Component
@@ -41,10 +41,10 @@ export struct CalmButton {
       stateEffect: false
     })
       .fontSize(this.fontValue())
-      .fontWeight(this.primary ? FontWeight.Medium : FontWeight.Regular)
+      .fontWeight(FontWeight.Medium)
       .fontColor(this.primary
         ? (this.usable ? $r('app.color.text_on_accent') : $r('app.color.text_on_accent_disabled'))
-        : (this.usable ? $r('app.color.text_secondary') : $r('app.color.text_disabled')))
+        : (this.usable ? $r('app.color.link') : $r('app.color.text_disabled')))
       .backgroundColor(this.primary && !this.usable
         ? $r('app.color.accent_disabled')
         : (this.primary ? $r('app.color.accent') : $r('app.color.surface')))
@@ -66,7 +66,7 @@ export struct CalmButton {
           : (this.focused ? $r('app.color.accent') : $r('app.color.border'))
       })
       .shadow({
-        radius: this.usable ? (this.pressed ? 4 : (this.primary ? 14 : 9)) : 0,
+        radius: this.usable ? (this.pressed ? 4 : (this.primary ? 14 : 8)) : 0,
         color: this.usable
           ? (this.pressed ? $r('app.color.button_glow_soft') : $r('app.color.button_glow'))
           : $r('app.color.button_glow_soft'),
@@ -128,10 +128,10 @@ export struct CalmWideButton {
       stateEffect: false
     })
       .fontSize(this.fontSize)
-      .fontWeight(this.primary ? FontWeight.Medium : FontWeight.Regular)
+      .fontWeight(FontWeight.Medium)
       .fontColor(this.primary
         ? (this.usable ? $r('app.color.text_on_accent') : $r('app.color.text_on_accent_disabled'))
-        : (this.usable ? $r('app.color.text_secondary') : $r('app.color.text_disabled')))
+        : (this.usable ? $r('app.color.link') : $r('app.color.text_disabled')))
       .backgroundColor(this.primary && !this.usable
         ? $r('app.color.accent_disabled')
         : (this.primary ? $r('app.color.accent') : $r('app.color.surface')))
@@ -153,7 +153,7 @@ export struct CalmWideButton {
           : (this.focused ? $r('app.color.accent') : $r('app.color.border'))
       })
       .shadow({
-        radius: this.usable ? (this.pressed ? 4 : (this.primary ? 14 : 9)) : 0,
+        radius: this.usable ? (this.pressed ? 4 : (this.primary ? 14 : 8)) : 0,
         color: this.usable
           ? (this.pressed ? $r('app.color.button_glow_soft') : $r('app.color.button_glow'))
           : $r('app.color.button_glow_soft'),
